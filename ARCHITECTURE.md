@@ -1,0 +1,56 @@
+# Architecture
+
+**Purpose:** .NET app to monitor and record MQTT messages, show them in a topic tree, and record them to readable files; must handle high volumes.
+
+## Stack
+- .NET: 11
+- UI: Avalonia
+- MQTT: MQTTnet
+- Storage: JSON Lines files (readable)
+- Tests: xUnit (core logic), BenchmarkDotNet (ingest + recording, no network), load generator CLI against Mosquitto/EMQX in Docker. No automated UI tests.
+
+## Recording format
+Two layouts, chosen when starting a recording; same JSONL line format, same pipeline and reader.
+- Line: timestamp, connection, topic, QoS, retain, MQTT 5 properties, payload (UTF-8 text as-is, binary as base64 via `enc` field).
+- Recording is started/stopped manually; live tree updates regardless.
+- No automatic deletion; recording stops safely with a warning below a configurable free-disk-space threshold.
+- Design so recordings can later be replayed into the tree and republished to a broker (not implemented yet).
+
+**Single file** (low volume): every message once, in time order, to one user-chosen `.jsonl`; each line lists matched subscriptions; optional rollover; no sidecar.
+
+**Per subscription** (high volume):
+```
+recordings/<start>_<connection>/
+  <subscription>/   000001.jsonl, 000001.meta.json, 000002.jsonl, ...
+```
+- One folder per subscription (name = sanitized topic filter; original filter stored in folder).
+- Message matching multiple subscriptions is written to every matching stream (matched client-side).
+- Rollover to a new file at configurable size / message count.
+- Sidecar `.meta.json` per file: time range, message count, topics (used to skip files when filtering).
+- Single batched sequential writer per stream.
+
+## Components
+- **Connection** – broker connect/subscribe.
+- **Ingest pipeline** – bounded channel, batched processing (decouples network from UI/storage).
+- **Storage** – persists recorded messages.
+- **Topic tree model** – hierarchical view of topics, throttled UI updates.
+- **UI** – tree, message details, controls.
+
+## Requirements
+- Monitor and record MQTT messages.
+- Show topics as a tree.
+- Export: recordings are the readable export. No separate export function for now.
+- Handle large message volumes.
+- Performance targets (ambitious, backend first): 100k msg/s sustained, ~1 KB payloads, 1B messages per recording, 1M topics. Backend must ingest, filter and record at this scale.
+- UI message history in memory: last N messages per topic (configurable, e.g. 50) plus a configurable global memory cap; when reached, oldest messages across all topics are evicted first. Full history only in recordings.
+- Tree (virtualized, lazy): node shows name, last payload preview, last timestamp, own message count; when collapsed also sum of descendants' counts. Activity indicator when a message arrives in the node (or descendants, if collapsed). No rate.
+- Selecting a node shows its last message details and a message list; toggle to include descendants' messages.
+- Payload display: auto-detect (JSON pretty-printed + highlighted, UTF-8 text, else hex); manual override Text/JSON/Hex. Tree preview truncated; detail view loads full payload lazily with "show more" above a size limit.
+- Pluggable decoder design (e.g. auto base64, Protobuf, images); none beyond Text/JSON/Hex implemented yet.
+- Filtering: tree filter (text/wildcard, view only); message list filter (payload text, QoS, retain). Pipeline designed for recording filters (topic excludes, payload content); not implemented yet.
+- Basic publish (topic, payload, QoS, retain, MQTT 5 props) in a separate tab; must not interfere with monitoring/recording (non-blocking, independent of ingest pipeline).
+- Desktop UI (not a web app); high performance is the priority, cross-platform is a secondary plus.
+- MQTT 3.1.1 and 5, selectable per connection; show MQTT 5 properties.
+- Security: username/password, TLS (allow self-signed with warning), client certificates, WebSocket (ws/wss).
+- UI uses one broker connection at a time; storage and ingest are designed for multiple (messages tagged with connection).
+- Saved connection profiles; passwords encrypted via OS secure storage.

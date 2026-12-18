@@ -12,6 +12,8 @@ namespace BrokerScope.App.Services;
 public sealed class Session : IDisposable
 {
     private readonly Dictionary<string, IngestProducer> _producers = new(StringComparer.Ordinal);
+    private readonly Lock _producersLock = new();
+    private IngestProducer[] _producerList = [];
 
     public Session()
     {
@@ -27,35 +29,56 @@ public sealed class Session : IDisposable
     /// <summary>Producer of the current or last connection.</summary>
     public IngestProducer? CurrentProducer { get; private set; }
 
-    public IReadOnlyCollection<IngestProducer> Producers => _producers.Values;
+    /// <summary>All producers so far (snapshot; safe to read from any thread).</summary>
+    public IReadOnlyList<IngestProducer> Producers => Volatile.Read(ref _producerList);
 
     public async Task ConnectAsync(string name, BrokerConnectionOptions options, IReadOnlyCollection<string> filters, Action<string?> onDisconnected)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(options);
         await DisconnectAsync();
-        if (!_producers.TryGetValue(name, out IngestProducer? producer))
-        {
-            producer = Pipeline.AddConnection(name);
-            _producers.Add(name, producer);
-        }
 
+        // Allocating the ingest buffers (64 MB) and starting MQTTnet take long enough
+        // to freeze the UI, so everything up to the connected client runs off the UI thread.
+        (BrokerConnection connection, IngestProducer producer) = await Task.Run(() => OpenAsync(name, options, filters));
+        connection.Disconnected += onDisconnected;
+        Connection = connection;
+        CurrentProducer = producer;
+    }
+
+    private async Task<(BrokerConnection Connection, IngestProducer Producer)> OpenAsync(
+        string name, BrokerConnectionOptions options, IReadOnlyCollection<string> filters)
+    {
+        IngestProducer producer = GetOrAddProducer(name);
         producer.Subscriptions = SubscriptionSet.Empty;
         BrokerConnection connection = new BrokerConnection(producer, options);
         try
         {
-            await connection.ConnectAsync();
-            await connection.SubscribeAsync(filters);
+            await connection.ConnectAsync().ConfigureAwait(false);
+            await connection.SubscribeAsync(filters).ConfigureAwait(false);
         }
         catch
         {
-            await connection.DisposeAsync();
+            await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
 
-        connection.Disconnected += onDisconnected;
-        Connection = connection;
-        CurrentProducer = producer;
+        return (connection, producer);
+    }
+
+    private IngestProducer GetOrAddProducer(string name)
+    {
+        lock (_producersLock)
+        {
+            if (!_producers.TryGetValue(name, out IngestProducer? producer))
+            {
+                producer = Pipeline.AddConnection(name);
+                _producers.Add(name, producer);
+                Volatile.Write(ref _producerList, [.. _producerList, producer]);
+            }
+
+            return producer;
+        }
     }
 
     public async Task DisconnectAsync()

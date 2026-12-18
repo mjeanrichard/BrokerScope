@@ -48,9 +48,9 @@ internal sealed class PayloadArena
             return 0;
         }
 
-        var n = (uint)(length - 1);
-        var msb = BitOperations.Log2(n);
-        var quarter = (int)((n - (1u << msb)) >> (msb - 2));
+        uint n = (uint)(length - 1);
+        int msb = BitOperations.Log2(n);
+        int quarter = (int)((n - (1u << msb)) >> (msb - 2));
         return ((msb - 4) * 4) + quarter + 1;
     }
 
@@ -61,8 +61,8 @@ internal sealed class PayloadArena
             return MinBlockSize;
         }
 
-        var msb = ((classIndex - 1) / 4) + 4;
-        var quarter = (classIndex - 1) % 4;
+        int msb = ((classIndex - 1) / 4) + 4;
+        int quarter = (classIndex - 1) % 4;
         return (1 << msb) + ((quarter + 1) << (msb - 2));
     }
 
@@ -75,18 +75,18 @@ internal sealed class PayloadArena
             return AllocateLarge(length);
         }
 
-        var cls = GetClassIndex(length);
-        var size = GetClassSize(cls);
+        int cls = GetClassIndex(length);
+        int size = GetClassSize(cls);
         AllocatedBytes += size;
 
-        var index = _partialHead[cls];
+        int index = _partialHead[cls];
         if (index == Nil)
         {
             index = AcquireSlab();
             AddPartial(cls, index);
         }
 
-        ref var slab = ref _slabs[index];
+        ref Slab slab = ref _slabs[index];
         int offset;
         if (slab.FreeHead != Nil)
         {
@@ -117,7 +117,7 @@ internal sealed class PayloadArena
     {
         if (handle.Class == LargeClass)
         {
-            var array = _large[handle.Slab]!;
+            byte[] array = _large[handle.Slab]!;
             AllocatedBytes -= array.Length;
             ReservedBytes -= array.Length;
             _large[handle.Slab] = null;
@@ -126,7 +126,7 @@ internal sealed class PayloadArena
         }
 
         AllocatedBytes -= GetClassSize(handle.Class);
-        ref var slab = ref _slabs[handle.Slab];
+        ref Slab slab = ref _slabs[handle.Slab];
         if (--slab.Live == 0)
         {
             // Its first freed block put the slab in the partial list.
@@ -145,7 +145,7 @@ internal sealed class PayloadArena
 
     private int AcquireSlab()
     {
-        if (!_emptySlabs.TryPop(out var index))
+        if (!_emptySlabs.TryPop(out int index))
         {
             if (!_unusedSlabIndices.TryPop(out index))
             {
@@ -160,7 +160,7 @@ internal sealed class PayloadArena
             ReservedBytes += SlabSize;
         }
 
-        ref var slab = ref _slabs[index];
+        ref Slab slab = ref _slabs[index];
         slab.Live = 0;
         slab.FreeHead = Nil;
         slab.Bump = 0;
@@ -182,8 +182,8 @@ internal sealed class PayloadArena
 
     private void AddPartial(int cls, int index)
     {
-        ref var slab = ref _slabs[index];
-        var head = _partialHead[cls];
+        ref Slab slab = ref _slabs[index];
+        int head = _partialHead[cls];
         slab.Prev = Nil;
         slab.Next = head;
         slab.InPartial = true;
@@ -197,7 +197,7 @@ internal sealed class PayloadArena
 
     private void RemovePartial(int cls, int index)
     {
-        ref var slab = ref _slabs[index];
+        ref Slab slab = ref _slabs[index];
         if (slab.Prev != Nil)
         {
             _slabs[slab.Prev].Next = slab.Next;
@@ -217,10 +217,10 @@ internal sealed class PayloadArena
 
     private PayloadHandle AllocateLarge(int length)
     {
-        var array = new byte[length];
+        byte[] array = new byte[length];
         AllocatedBytes += length;
         ReservedBytes += length;
-        if (_freeLarge.TryPop(out var index))
+        if (_freeLarge.TryPop(out int index))
         {
             _large[index] = array;
         }

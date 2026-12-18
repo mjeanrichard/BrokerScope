@@ -58,9 +58,9 @@ public class TopicFilterTests
     [Fact]
     public void Matching_allocates_nothing()
     {
-        var bytes = TestUtil.Allocated(() =>
+        long bytes = TestUtil.Allocated(() =>
         {
-            for (var i = 0; i < 100; i++)
+            for (int i = 0; i < 100; i++)
             {
                 TopicFilter.Matches("plant/+/line/#", "plant/a/line/b/c");
             }
@@ -81,10 +81,10 @@ public class SubscriptionSetTests
     [Fact]
     public void Keeps_slots_for_existing_filters()
     {
-        var s1 = SubscriptionSet.Empty.With(["a/#", "b/#", "c/#", "a/#"]);
+        SubscriptionSet s1 = SubscriptionSet.Empty.With(["a/#", "b/#", "c/#", "a/#"]);
         Assert.Equal(["a/#", "b/#", "c/#"], s1.Slots);
 
-        var s2 = s1.With(["c/#", "d/#"]);
+        SubscriptionSet s2 = s1.With(["c/#", "d/#"]);
         Assert.Equal(["d/#", null, "c/#"], s2.Slots);
         Assert.NotEqual(s1.Version, s2.Version);
 
@@ -92,14 +92,14 @@ public class SubscriptionSetTests
         Assert.Equal(0b001UL, s2.Match("d"));
         Assert.Equal(0UL, s2.Match("b/x"));
 
-        var s3 = s2.With([]);
+        SubscriptionSet s3 = s2.With([]);
         Assert.Empty(s3.Slots);
     }
 
     [Fact]
     public void Overlapping_filters_set_multiple_bits()
     {
-        var set = SubscriptionSet.Empty.With(["plant/#", "plant/+/temp", "other"]);
+        SubscriptionSet set = SubscriptionSet.Empty.With(["plant/#", "plant/+/temp", "other"]);
         Assert.Equal(0b011UL, set.Match("plant/l1/temp"));
     }
 
@@ -108,10 +108,10 @@ public class SubscriptionSetTests
     {
         Assert.Throws<ArgumentNullException>(() => SubscriptionSet.Empty.With(null!));
         Assert.Throws<ArgumentException>(() => SubscriptionSet.Empty.With(["a#"]));
-        var tooMany = Enumerable.Range(0, SubscriptionSet.MaxSubscriptions + 1).Select(i => $"t{i}");
+        IEnumerable<string> tooMany = Enumerable.Range(0, SubscriptionSet.MaxSubscriptions + 1).Select(i => $"t{i}");
         Assert.Throws<ArgumentException>(() => SubscriptionSet.Empty.With(tooMany));
-        var max = Enumerable.Range(0, SubscriptionSet.MaxSubscriptions).Select(i => $"t{i}");
-        var full = SubscriptionSet.Empty.With(max);
+        IEnumerable<string> max = Enumerable.Range(0, SubscriptionSet.MaxSubscriptions).Select(i => $"t{i}");
+        SubscriptionSet full = SubscriptionSet.Empty.With(max);
         Assert.Equal(1UL << 63, full.Match("t63"));
     }
 }

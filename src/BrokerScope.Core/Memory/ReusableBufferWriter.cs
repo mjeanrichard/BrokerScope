@@ -47,13 +47,13 @@ internal sealed class ReusableBufferWriter(int initialCapacity = 256) : IBufferW
 
     private void EnsureFree(int sizeHint)
     {
-        var needed = Math.Max(sizeHint, 1);
+        int needed = Math.Max(sizeHint, 1);
         if (_buffer.Length - WrittenCount >= needed)
         {
             return;
         }
 
-        var newSize = Math.Max(_buffer.Length * 2, WrittenCount + needed);
+        int newSize = Math.Max(_buffer.Length * 2, WrittenCount + needed);
         Array.Resize(ref _buffer, newSize);
     }
 }

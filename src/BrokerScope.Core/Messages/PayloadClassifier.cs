@@ -36,7 +36,7 @@ public static class PayloadClassifier
     /// <summary>Cheap pre-check: first/last non-whitespace bytes are matching brackets.</summary>
     private static bool LooksLikeJsonContainer(ReadOnlySpan<byte> payload)
     {
-        var trimmed = payload.Trim(" \t\r\n"u8);
+        ReadOnlySpan<byte> trimmed = payload.Trim(" \t\r\n"u8);
         if (trimmed.Length < 2)
         {
             return false;
@@ -47,7 +47,7 @@ public static class PayloadClassifier
 
     private static bool IsValidJson(ReadOnlySpan<byte> payload)
     {
-        var reader = new Utf8JsonReader(payload, s_readerOptions);
+        Utf8JsonReader reader = new Utf8JsonReader(payload, s_readerOptions);
         try
         {
             while (reader.Read())

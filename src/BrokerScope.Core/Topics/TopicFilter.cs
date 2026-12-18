@@ -12,8 +12,8 @@ public static class TopicFilter
     {
         if (filter.StartsWith(SharePrefix, StringComparison.Ordinal))
         {
-            var rest = filter[SharePrefix.Length..];
-            var slash = rest.IndexOf('/');
+            ReadOnlySpan<char> rest = filter[SharePrefix.Length..];
+            int slash = rest.IndexOf('/');
             if (slash <= 0 || rest[..slash].ContainsAny('+', '#'))
             {
                 return false;
@@ -27,10 +27,10 @@ public static class TopicFilter
             return false;
         }
 
-        var pos = 0;
+        int pos = 0;
         while (true)
         {
-            var level = NextLevel(filter, ref pos, out var more);
+            ReadOnlySpan<char> level = NextLevel(filter, ref pos, out bool more);
             if (level.Contains('#') && (level.Length != 1 || more))
             {
                 return false;
@@ -56,8 +56,8 @@ public static class TopicFilter
             return filter;
         }
 
-        var rest = filter[SharePrefix.Length..];
-        var slash = rest.IndexOf('/');
+        ReadOnlySpan<char> rest = filter[SharePrefix.Length..];
+        int slash = rest.IndexOf('/');
         return slash < 0 ? [] : rest[(slash + 1)..];
     }
 
@@ -78,17 +78,17 @@ public static class TopicFilter
             return false;
         }
 
-        var fPos = 0;
-        var tPos = 0;
+        int fPos = 0;
+        int tPos = 0;
         while (true)
         {
-            var fLevel = NextLevel(filter, ref fPos, out var fMore);
+            ReadOnlySpan<char> fLevel = NextLevel(filter, ref fPos, out bool fMore);
             if (fLevel is "#")
             {
                 return true;
             }
 
-            var tLevel = NextLevel(topic, ref tPos, out var tMore);
+            ReadOnlySpan<char> tLevel = NextLevel(topic, ref tPos, out bool tMore);
             if (fLevel is not "+" && !fLevel.SequenceEqual(tLevel))
             {
                 return false;
@@ -109,8 +109,8 @@ public static class TopicFilter
 
     private static ReadOnlySpan<char> NextLevel(ReadOnlySpan<char> s, ref int pos, out bool more)
     {
-        var rest = s[pos..];
-        var slash = rest.IndexOf('/');
+        ReadOnlySpan<char> rest = s[pos..];
+        int slash = rest.IndexOf('/');
         if (slash < 0)
         {
             pos = s.Length;

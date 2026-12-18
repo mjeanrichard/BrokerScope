@@ -8,6 +8,7 @@ namespace BrokerScope.Core.Recording;
 public abstract class RecordingSink : IRecordingSink, IDisposable
 {
     private readonly int _connectionIndex;
+    private readonly Lock _lock = new(); // Complete/Dispose may come from another thread than Write
     private long _bytesSinceDiskCheck;
     private volatile RecordingStatus _status;
     private long _messagesWritten;
@@ -42,60 +43,46 @@ public abstract class RecordingSink : IRecordingSink, IDisposable
 
     public void Write(in RecordedMessage message)
     {
-        if (_status != RecordingStatus.Recording
-            || (_connectionIndex >= 0 && message.ConnectionIndex != _connectionIndex))
+        if (_connectionIndex >= 0 && message.ConnectionIndex != _connectionIndex)
         {
             return;
         }
 
-        try
+        lock (_lock)
         {
-            if (_bytesSinceDiskCheck >= Options.DiskCheckIntervalBytes)
-            {
-                _bytesSinceDiskCheck = 0;
-                if (Options.FreeSpaceProbe(ProbePath) < Options.MinFreeDiskBytes)
-                {
-                    Stop(RecordingStatus.StoppedLowDiskSpace, null);
-                    return;
-                }
-            }
-
-            var written = WriteCore(in message);
-            if (written > 0)
-            {
-                _bytesSinceDiskCheck += written;
-                Volatile.Write(ref _bytesWritten, _bytesWritten + written);
-                Volatile.Write(ref _messagesWritten, _messagesWritten + 1);
-            }
-        }
-        catch (Exception ex)
-        {
-            Stop(RecordingStatus.Faulted, ex);
+            WriteLocked(in message);
         }
     }
 
     public void EndBatch()
     {
-        if (_status != RecordingStatus.Recording)
+        lock (_lock)
         {
-            return;
-        }
+            if (_status != RecordingStatus.Recording)
+            {
+                return;
+            }
 
-        try
-        {
-            FlushCore();
-        }
-        catch (Exception ex)
-        {
-            Stop(RecordingStatus.Faulted, ex);
+            try
+            {
+                FlushCore();
+            }
+            catch (Exception ex)
+            {
+                Stop(RecordingStatus.Faulted, ex);
+            }
         }
     }
 
+    /// <summary>Completes the recording if still running; safe to call from any thread.</summary>
     public void Complete()
     {
-        if (_status == RecordingStatus.Recording)
+        lock (_lock)
         {
-            Stop(RecordingStatus.Completed, null);
+            if (_status == RecordingStatus.Recording)
+            {
+                Stop(RecordingStatus.Completed, null);
+            }
         }
     }
 
@@ -113,6 +100,39 @@ public abstract class RecordingSink : IRecordingSink, IDisposable
 
     /// <summary>Closes all files; must not throw for already-closed files.</summary>
     protected abstract void CloseCore();
+
+    private void WriteLocked(in RecordedMessage message)
+    {
+        if (_status != RecordingStatus.Recording)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_bytesSinceDiskCheck >= Options.DiskCheckIntervalBytes)
+            {
+                _bytesSinceDiskCheck = 0;
+                if (Options.FreeSpaceProbe(ProbePath) < Options.MinFreeDiskBytes)
+                {
+                    Stop(RecordingStatus.StoppedLowDiskSpace, null);
+                    return;
+                }
+            }
+
+            long written = WriteCore(in message);
+            if (written > 0)
+            {
+                _bytesSinceDiskCheck += written;
+                Volatile.Write(ref _bytesWritten, _bytesWritten + written);
+                Volatile.Write(ref _messagesWritten, _messagesWritten + 1);
+            }
+        }
+        catch (Exception ex)
+        {
+            Stop(RecordingStatus.Faulted, ex);
+        }
+    }
 
     private void Stop(RecordingStatus status, Exception? error)
     {

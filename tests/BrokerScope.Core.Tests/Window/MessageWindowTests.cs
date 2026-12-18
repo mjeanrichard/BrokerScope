@@ -6,8 +6,8 @@ public class MessageWindowTests
 {
     private static List<(int Topic, long Seq, string Payload)> All(MessageWindow window)
     {
-        var list = new List<(int, long, string)>();
-        foreach (var m in window.GetAllMessages())
+        List<(int, long, string)> list = new List<(int, long, string)>();
+        foreach (MessageView m in window.GetAllMessages())
         {
             list.Add((m.TopicId, m.Sequence, System.Text.Encoding.UTF8.GetString(m.Payload)));
         }
@@ -17,8 +17,8 @@ public class MessageWindowTests
 
     private static List<string> Topic(MessageWindow window, int topic)
     {
-        var list = new List<string>();
-        foreach (var m in window.GetTopicMessages(topic))
+        List<string> list = new List<string>();
+        foreach (MessageView m in window.GetTopicMessages(topic))
         {
             list.Add(System.Text.Encoding.UTF8.GetString(m.Payload));
         }
@@ -38,12 +38,12 @@ public class MessageWindowTests
     public void Reserved_memory_stays_near_the_cap_when_payload_sizes_shift()
     {
         const long cap = 8L * 1024 * 1024;
-        var window = new MessageWindow(perTopicLimit: 1_000_000, memoryCapBytes: cap);
-        var topic = 0;
-        foreach (var size in new[] { 200, 1000, 3000, 9000, 30_000, 500 })
+        MessageWindow window = new MessageWindow(perTopicLimit: 1_000_000, memoryCapBytes: cap);
+        int topic = 0;
+        foreach (int size in new[] { 200, 1000, 3000, 9000, 30_000, 500 })
         {
-            var payload = new byte[size];
-            for (var i = 0; i < 4 * cap / size; i++)
+            byte[] payload = new byte[size];
+            for (int i = 0; i < 4 * cap / size; i++)
             {
                 window.Add(topic++ % 1000, i, 0, false, [], payload);
             }
@@ -56,10 +56,10 @@ public class MessageWindowTests
     [Fact]
     public void Stores_messages_with_metadata()
     {
-        var window = new MessageWindow();
-        var seq = window.Add(3, 42, 2, true, [9, 9], "p"u8);
+        MessageWindow window = new MessageWindow();
+        long seq = window.Add(3, 42, 2, true, [9, 9], "p"u8);
         Assert.Equal(0, seq);
-        Assert.True(window.TryGetLatest(3, out var m));
+        Assert.True(window.TryGetLatest(3, out MessageView m));
         Assert.Equal(3, m.TopicId);
         Assert.Equal(42, m.TimestampTicks);
         Assert.Equal(2, m.Qos);
@@ -79,7 +79,7 @@ public class MessageWindowTests
     [Fact]
     public void Per_topic_limit_evicts_oldest_of_that_topic()
     {
-        var window = new MessageWindow(perTopicLimit: 2);
+        MessageWindow window = new MessageWindow(perTopicLimit: 2);
         window.Add(0, 0, 0, false, [], "a1"u8);
         window.Add(1, 0, 0, false, [], "b1"u8);
         window.Add(0, 0, 0, false, [], "a2"u8);
@@ -92,16 +92,16 @@ public class MessageWindowTests
         Assert.Equal(["a2", "a3", "b2", "b3"], All(window).Select(x => x.Payload));
         Assert.Equal(2, window.EvictedCount);
         Assert.Equal(4, window.Count);
-        Assert.True(window.TryGetLatest(1, out var latest));
+        Assert.True(window.TryGetLatest(1, out MessageView latest));
         Assert.Equal("b3"u8.ToArray(), latest.Payload.ToArray());
     }
 
     [Fact]
     public void Memory_cap_evicts_globally_oldest_first()
     {
-        var payload = new byte[1000];
-        var perMessage = 1024 + MessageWindow.SlotOverheadBytes;
-        var window = new MessageWindow(perTopicLimit: 100, memoryCapBytes: perMessage * 3);
+        byte[] payload = new byte[1000];
+        int perMessage = 1024 + MessageWindow.SlotOverheadBytes;
+        MessageWindow window = new MessageWindow(perTopicLimit: 100, memoryCapBytes: perMessage * 3);
         window.Add(0, 0, 0, false, [], payload);
         window.Add(1, 0, 0, false, [], payload);
         window.Add(2, 0, 0, false, [], payload);
@@ -116,7 +116,7 @@ public class MessageWindowTests
     [Fact]
     public void Oversized_message_is_kept_alone()
     {
-        var window = new MessageWindow(perTopicLimit: 10, memoryCapBytes: 100);
+        MessageWindow window = new MessageWindow(perTopicLimit: 10, memoryCapBytes: 100);
         window.Add(0, 0, 0, false, [], new byte[10]);
         window.Add(1, 0, 0, false, [], new byte[500]);
         Assert.Equal(1, window.Count);
@@ -126,7 +126,7 @@ public class MessageWindowTests
     [Fact]
     public void Clear_empties_and_slots_are_reused()
     {
-        var window = new MessageWindow(perTopicLimit: 1);
+        MessageWindow window = new MessageWindow(perTopicLimit: 1);
         window.Add(0, 0, 0, false, [], "x"u8);
         window.Add(1, 0, 0, false, [], "y"u8);
         window.Clear();
@@ -144,22 +144,22 @@ public class MessageWindowTests
     [Fact]
     public void Steady_state_add_allocates_nothing()
     {
-        var window = new MessageWindow(perTopicLimit: 10, memoryCapBytes: 1 << 20);
-        var payload = new byte[300];
-        var props = new byte[20];
-        for (var i = 0; i < 5000; i++)
+        MessageWindow window = new MessageWindow(perTopicLimit: 10, memoryCapBytes: 1 << 20);
+        byte[] payload = new byte[300];
+        byte[] props = new byte[20];
+        for (int i = 0; i < 5000; i++)
         {
             window.Add(i % 50, i, 0, false, props, payload);
         }
 
-        var bytes = TestUtil.Allocated(() =>
+        long bytes = TestUtil.Allocated(() =>
         {
-            for (var i = 0; i < 1000; i++)
+            for (int i = 0; i < 1000; i++)
             {
                 window.Add(i % 50, i, 0, false, props, payload);
             }
 
-            foreach (var m in window.GetTopicMessages(3))
+            foreach (MessageView m in window.GetTopicMessages(3))
             {
                 _ = m.Payload.Length;
             }

@@ -76,7 +76,7 @@ public sealed class IngestProducer
 
     public bool TryWrite(string topic, byte qos, bool retain, ReadOnlySpan<byte> properties, ReadOnlySpan<byte> payload)
     {
-        if (!Reserve(topic, properties.Length + payload.Length, out var offset))
+        if (!Reserve(topic, properties.Length + payload.Length, out int offset))
         {
             return false;
         }
@@ -94,8 +94,8 @@ public sealed class IngestProducer
             return TryWrite(topic, qos, retain, properties, payload.FirstSpan);
         }
 
-        var payloadLength = (int)Math.Min(payload.Length, int.MaxValue); // larger never fits the buffer
-        if (!Reserve(topic, properties.Length + payloadLength, out var offset))
+        int payloadLength = (int)Math.Min(payload.Length, int.MaxValue); // larger never fits the buffer
+        if (!Reserve(topic, properties.Length + payloadLength, out int offset))
         {
             return false;
         }
@@ -117,7 +117,7 @@ public sealed class IngestProducer
     /// <summary>Frees the first <paramref name="count"/> entries and their bytes.</summary>
     internal void Release(int count)
     {
-        ref var last = ref GetEntry(count - 1);
+        ref Entry last = ref GetEntry(count - 1);
         Volatile.Write(ref _byteTail, last.ByteEnd);
         Volatile.Write(ref _entryTail, _entryTail + count);
         Interlocked.MemoryBarrier();
@@ -135,7 +135,7 @@ public sealed class IngestProducer
     private bool Reserve(string topic, int length, out int offset)
     {
         ArgumentNullException.ThrowIfNull(topic);
-        var spin = default(SpinWait);
+        SpinWait spin = default(SpinWait);
         while (true)
         {
             if (length > _data.Length || !_pipeline.IsAccepting)
@@ -192,10 +192,10 @@ public sealed class IngestProducer
             return false;
         }
 
-        var capacity = _data.Length;
-        var position = (int)(_byteHead % capacity);
-        var start = capacity - position >= length ? _byteHead : _byteHead + (capacity - position);
-        var end = start + length;
+        int capacity = _data.Length;
+        int position = (int)(_byteHead % capacity);
+        long start = capacity - position >= length ? _byteHead : _byteHead + (capacity - position);
+        long end = start + length;
         if (end - Volatile.Read(ref _byteTail) > capacity)
         {
             return false;
@@ -212,7 +212,7 @@ public sealed class IngestProducer
 
     private void Publish(string topic, byte qos, bool retain, int propertiesLength, int payloadLength)
     {
-        ref var entry = ref _entries[_entryHead & _entryMask];
+        ref Entry entry = ref _entries[_entryHead & _entryMask];
         entry.Topic = topic;
         entry.Timestamp = _pipeline.TimeProvider.GetUtcNow().UtcTicks;
         entry.ByteEnd = _byteHead;

@@ -8,12 +8,15 @@ namespace BrokerScope.Core.Recording;
 /// Turns topic filters and connection names into safe, readable, reversible
 /// folder names: characters special to MQTT or file systems are written as
 /// <c>%XX</c> (UTF-8 bytes), e.g. <c>plant/#</c> → <c>plant%2F%23</c>. Names longer than
-/// <see cref="MaxLength"/> are truncated and get a hash suffix after <c>~</c>.
+/// <see cref="MaxLength"/> UTF-8 bytes are truncated (never inside an escape or
+/// character) and get a hash suffix after <c>~</c>.
 /// </summary>
 public static class FolderName
 {
-    /// <summary>Longer encodings are truncated and suffixed with a hash.</summary>
+    /// <summary>Longer encodings (in UTF-8 bytes; file systems allow 255) are truncated and suffixed with a hash.</summary>
     public const int MaxLength = 120;
+
+    private const int HashSuffixLength = 17; // "~" + 16 hex digits
 
     private static readonly string[] s_reserved =
     [
@@ -25,25 +28,35 @@ public static class FolderName
     public static string Encode(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        var sb = new StringBuilder(value.Length + 8);
+        StringBuilder sb = new StringBuilder(value.Length + 8);
         Span<byte> utf8 = stackalloc byte[4];
-        for (var i = 0; i < value.Length; i++)
+        int bytes = 0;
+        int cut = 0; // length of the longest prefix that leaves room for the hash suffix
+        for (int i = 0; i < value.Length; i++)
         {
-            var c = value[i];
-            var isLast = i == value.Length - 1;
+            if (bytes <= MaxLength - HashSuffixLength)
+            {
+                cut = sb.Length;
+            }
+
+            char c = value[i];
+            bool isLast = i == value.Length - 1;
             if (MustEscape(c, isFirst: i == 0, isLast) || (i == 0 && IsReservedName(value)))
             {
-                var length = char.IsSurrogatePair(value, i)
+                int length = char.IsSurrogatePair(value, i)
                     ? Encoding.UTF8.GetBytes(value.AsSpan(i++, 2), utf8)
                     : Encoding.UTF8.GetBytes(value.AsSpan(i, 1), utf8);
-                foreach (var b in utf8[..length])
+                foreach (byte b in utf8[..length])
                 {
                     sb.Append('%').Append(b.ToString("X2", CultureInfo.InvariantCulture));
                 }
+
+                bytes += length * 3;
             }
             else
             {
-                sb.Append(c);
+                sb.Append(c); // never a surrogate (escaped above)
+                bytes += Encoding.UTF8.GetByteCount(new ReadOnlySpan<char>(in c));
             }
         }
 
@@ -52,13 +65,13 @@ public static class FolderName
             return "%";
         }
 
-        if (sb.Length <= MaxLength)
+        if (bytes <= MaxLength)
         {
             return sb.ToString();
         }
 
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(value));
-        return $"{sb.ToString(0, MaxLength - 17)}~{Convert.ToHexStringLower(hash.AsSpan(0, 8))}";
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(value));
+        return $"{sb.ToString(0, cut)}~{Convert.ToHexStringLower(hash.AsSpan(0, 8))}";
     }
 
     /// <summary>Folder name for a recording: <c>yyyy-MM-dd_HHmmss_{connection}</c>.</summary>
@@ -74,14 +87,14 @@ public static class FolderName
 
     private static bool IsReservedName(string value)
     {
-        var stem = value.AsSpan();
-        var dot = stem.IndexOf('.');
+        ReadOnlySpan<char> stem = value.AsSpan();
+        int dot = stem.IndexOf('.');
         if (dot >= 0)
         {
             stem = stem[..dot];
         }
 
-        foreach (var reserved in s_reserved)
+        foreach (string reserved in s_reserved)
         {
             if (stem.Equals(reserved, StringComparison.OrdinalIgnoreCase))
             {

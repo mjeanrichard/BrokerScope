@@ -39,12 +39,15 @@ public static class RecordingReader
     /// <summary>Embedded JSON payloads sit one level below the line object.</summary>
     private static readonly JsonReaderOptions s_lineOptions = new() { MaxDepth = PayloadClassifier.MaxJsonDepth + 1 };
 
-    /// <summary>Reads all messages of a JSONL file in order.</summary>
+    /// <summary>
+    /// Reads all messages of a JSONL file in order. A last line without newline that
+    /// does not parse (file cut off by a crash or still being written) is ignored.
+    /// </summary>
     public static IEnumerable<RecordingEntry> ReadFile(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
-        var buffer = new byte[64 * 1024];
-        var filled = 0;
+        using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
+        byte[] buffer = new byte[64 * 1024];
+        int filled = 0;
         while (true)
         {
             if (filled == buffer.Length)
@@ -52,12 +55,12 @@ public static class RecordingReader
                 Array.Resize(ref buffer, buffer.Length * 2);
             }
 
-            var read = stream.Read(buffer, filled, buffer.Length - filled);
+            int read = stream.Read(buffer, filled, buffer.Length - filled);
             filled += read;
-            var start = 0;
+            int start = 0;
             while (true)
             {
-                var newline = Array.IndexOf(buffer, (byte)'\n', start, filled - start);
+                int newline = Array.IndexOf(buffer, (byte)'\n', start, filled - start);
                 if (newline < 0)
                 {
                     break;
@@ -76,9 +79,10 @@ public static class RecordingReader
 
             if (read == 0)
             {
-                if (filled > 0)
+                RecordingEntry? tail = filled > 0 ? TryParseTail(buffer.AsSpan(0, filled)) : null;
+                if (tail is not null)
                 {
-                    yield return ParseLine(buffer.AsSpan(0, filled));
+                    yield return tail;
                 }
 
                 yield break;
@@ -86,25 +90,37 @@ public static class RecordingReader
         }
     }
 
+    private static RecordingEntry? TryParseTail(ReadOnlySpan<byte> line)
+    {
+        try
+        {
+            return ParseLine(line);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Parses one JSONL line.</summary>
     public static RecordingEntry ParseLine(ReadOnlySpan<byte> line)
     {
-        var reader = new Utf8JsonReader(line, s_lineOptions);
+        Utf8JsonReader reader = new Utf8JsonReader(line, s_lineOptions);
         Expect(ref reader, JsonTokenType.StartObject);
         DateTime timestamp = default;
         string connection = string.Empty, topic = string.Empty, encoding = "utf8";
         byte qos = 0;
-        var retain = false;
+        bool retain = false;
         byte[] payload = [];
         byte[] properties = [];
         List<string> subscriptions = [];
-        var payloadStart = -1;
-        var payloadEnd = -1;
-        var payloadIsString = false;
+        int payloadStart = -1;
+        int payloadEnd = -1;
+        bool payloadIsString = false;
 
         while (Next(ref reader, JsonTokenType.PropertyName))
         {
-            var name = reader.GetString();
+            string? name = reader.GetString();
             reader.Read();
             switch (name)
             {
@@ -183,8 +199,8 @@ public static class RecordingReader
     /// <summary>Reads a sidecar <c>.meta.json</c> file.</summary>
     public static RecordingFileInfo ReadSidecar(string path)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
-        var root = doc.RootElement;
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(path));
+        JsonElement root = doc.RootElement;
         return new RecordingFileInfo(
             root.GetProperty(SidecarFields.File).GetString()!,
             root.GetProperty(SidecarFields.First).GetDateTime().ToUniversalTime(),
@@ -197,13 +213,13 @@ public static class RecordingReader
     /// <summary>Reads the original filter of a per-subscription folder.</summary>
     public static string ReadSubscriptionFilter(string subscriptionFolder)
     {
-        using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(subscriptionFolder, PerSubscriptionRecordingSink.SubscriptionFileName)));
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(subscriptionFolder, PerSubscriptionRecordingSink.SubscriptionFileName)));
         return doc.RootElement.GetProperty("filter").GetString()!;
     }
 
-    /// <summary>Data files of a per-subscription folder, in write order.</summary>
+    /// <summary>Data files of a per-subscription folder, in write order (numbers may exceed 6 digits).</summary>
     public static IReadOnlyList<string> GetDataFiles(string subscriptionFolder) =>
-        [.. Directory.EnumerateFiles(subscriptionFolder, "*.jsonl").Order(StringComparer.Ordinal)];
+        [.. Directory.EnumerateFiles(subscriptionFolder, "*.jsonl").OrderBy(f => f.Length).ThenBy(f => f, StringComparer.Ordinal)];
 
     /// <summary>The unescaped UTF-8 bytes of the current string token.</summary>
     private static byte[] ReadUnescapedUtf8(ref Utf8JsonReader reader)
@@ -213,18 +229,18 @@ public static class RecordingReader
             return reader.ValueSpan.ToArray();
         }
 
-        var buffer = new byte[reader.ValueSpan.Length];
-        var length = reader.CopyString(buffer);
+        byte[] buffer = new byte[reader.ValueSpan.Length];
+        int length = reader.CopyString(buffer);
         return buffer[..length];
     }
 
     private static byte[] ReadProperties(ref Utf8JsonReader reader)
     {
-        var output = new ReusableBufferWriter();
-        var writer = new MessagePropertyWriter(output);
+        ReusableBufferWriter output = new ReusableBufferWriter();
+        MessagePropertyWriter writer = new MessagePropertyWriter(output);
         while (Next(ref reader, JsonTokenType.PropertyName))
         {
-            var name = reader.GetString();
+            string? name = reader.GetString();
             reader.Read();
             switch (name)
             {
@@ -247,9 +263,9 @@ public static class RecordingReader
                     while (Next(ref reader, JsonTokenType.StartArray))
                     {
                         reader.Read();
-                        var key = reader.GetString()!;
+                        string key = reader.GetString()!;
                         reader.Read();
-                        var value = reader.GetString()!;
+                        string value = reader.GetString()!;
                         reader.Read();
                         writer.WriteUserProperty(key, value);
                     }

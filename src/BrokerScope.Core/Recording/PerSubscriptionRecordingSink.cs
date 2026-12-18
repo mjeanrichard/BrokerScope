@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using BrokerScope.Core.Topics;
 
@@ -39,20 +40,20 @@ public sealed class PerSubscriptionRecordingSink : RecordingSink
 
     protected override long WriteCore(in RecordedMessage message)
     {
-        var mask = message.SubscriptionMask;
+        ulong mask = message.SubscriptionMask;
         if (mask == 0)
         {
             UnmatchedCount++;
             return 0;
         }
 
-        var line = _formatter.Format(in message, includeSubscriptions: false);
+        ReadOnlySpan<byte> line = _formatter.Format(in message, includeSubscriptions: false);
         long written = 0;
         while (mask != 0)
         {
-            var slot = System.Numerics.BitOperations.TrailingZeroCount(mask);
+            int slot = System.Numerics.BitOperations.TrailingZeroCount(mask);
             mask &= mask - 1;
-            var files = GetFiles(slot, message.Subscriptions.Slots[slot]!);
+            RecordingFileSet files = GetFiles(slot, message.Subscriptions.Slots[slot]!);
             files.Append(line, message.TimestampTicks, message.TopicId, message.Topic);
             written += line.Length;
         }
@@ -62,32 +63,43 @@ public sealed class PerSubscriptionRecordingSink : RecordingSink
 
     protected override void FlushCore()
     {
-        foreach (var files in _byFilter.Values)
+        foreach (RecordingFileSet files in _byFilter.Values)
         {
             files.Flush();
         }
     }
 
+    /// <summary>Closes every stream even if some fail; rethrows the first failure.</summary>
     protected override void CloseCore()
     {
         _formatter.Dispose();
-        foreach (var files in _byFilter.Values)
+        ExceptionDispatchInfo? first = null;
+        foreach (RecordingFileSet files in _byFilter.Values)
         {
-            files.Dispose();
+            try
+            {
+                files.Dispose();
+            }
+            catch (Exception ex)
+            {
+                first ??= ExceptionDispatchInfo.Capture(ex);
+            }
         }
+
+        first?.Throw();
     }
 
     private RecordingFileSet GetFiles(int slot, string filter)
     {
-        ref var cached = ref _slots[slot];
+        ref (string? Filter, RecordingFileSet? Files) cached = ref _slots[slot];
         if (ReferenceEquals(cached.Filter, filter))
         {
             return cached.Files!;
         }
 
-        if (!_byFilter.TryGetValue(filter, out var files))
+        if (!_byFilter.TryGetValue(filter, out RecordingFileSet? files))
         {
-            var folder = ReserveFolder(filter);
+            string folder = ReserveFolder(filter);
             System.IO.Directory.CreateDirectory(folder);
             WriteSubscriptionFile(Path.Combine(folder, SubscriptionFileName), filter);
             files = new RecordingFileSet(
@@ -105,11 +117,11 @@ public sealed class PerSubscriptionRecordingSink : RecordingSink
 
     private string ReserveFolder(string filter)
     {
-        var baseName = FolderName.Encode(filter);
-        var name = baseName;
-        for (var suffix = 2; ; suffix++)
+        string baseName = FolderName.Encode(filter);
+        string name = baseName;
+        for (int suffix = 2; ; suffix++)
         {
-            var folder = Path.Combine(_directory, name);
+            string folder = Path.Combine(_directory, name);
             if (!_folderNames.Contains(name) && IsFreeOrSameFilter(folder, filter))
             {
                 _folderNames.Add(name);
@@ -140,8 +152,8 @@ public sealed class PerSubscriptionRecordingSink : RecordingSink
 
     private static void WriteSubscriptionFile(string path, string filter)
     {
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-        using var w = new Utf8JsonWriter(stream, new JsonWriterOptions
+        using FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        using Utf8JsonWriter w = new Utf8JsonWriter(stream, new JsonWriterOptions
         {
             Encoder = JsonlFormatter.WriterOptions.Encoder,
             Indented = true,

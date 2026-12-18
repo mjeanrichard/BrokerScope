@@ -51,7 +51,7 @@ public class TopicTreeBenchmarks
     {
         _connection = _tree.AddConnection("bench");
         _topics = TestData.Topics(100_000);
-        foreach (var topic in _topics)
+        foreach (string topic in _topics)
         {
             _tree.GetOrAddTopic(_connection, topic);
         }
@@ -61,9 +61,9 @@ public class TopicTreeBenchmarks
     [Benchmark(OperationsPerInvoke = Ops)]
     public void LookupAndRecord()
     {
-        for (var i = 0; i < Ops; i++)
+        for (int i = 0; i < Ops; i++)
         {
-            var id = _tree.GetOrAddTopic(_connection, _topics[(i * 97) % _topics.Length]);
+            int id = _tree.GetOrAddTopic(_connection, _topics[(i * 97) % _topics.Length]);
             _tree.RecordMessage(id, i, _payload);
         }
     }
@@ -81,7 +81,7 @@ public class MessageWindowBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        for (var i = 0; i < 200_000; i++)
+        for (int i = 0; i < 200_000; i++)
         {
             Add();
         }
@@ -91,7 +91,7 @@ public class MessageWindowBenchmarks
     [Benchmark(OperationsPerInvoke = Ops)]
     public void AddSteadyState()
     {
-        for (var i = 0; i < Ops; i++)
+        for (int i = 0; i < Ops; i++)
         {
             Add();
         }
@@ -124,7 +124,7 @@ public class JsonlFormatterBenchmarks
 
     private int Format(byte[] payload)
     {
-        var message = new RecordedMessage(0, "bench", "site/3/line/17/machine/912/sensor/4", 1, DateTime.UtcNow.Ticks, 1, false, [], payload, 1, _subs, PayloadClassifier.Classify(payload));
+        RecordedMessage message = new RecordedMessage(0, "bench", "site/3/line/17/machine/912/sensor/4", 1, DateTime.UtcNow.Ticks, 1, false, [], payload, 1, _subs, PayloadClassifier.Classify(payload));
         return _formatter.Format(in message, includeSubscriptions: true).Length;
     }
 }
@@ -146,7 +146,7 @@ public class PipelineBenchmarks
         _producer = _pipeline.AddConnection("bench");
         _producer.Subscriptions = SubscriptionSet.Empty.With(["site/#", "site/+/line/+/machine/+/sensor/4"]);
         _topics = TestData.Topics(100_000);
-        for (var round = 0; round < 25; round++)
+        for (int round = 0; round < 25; round++)
         {
             WriteAndProcess(round * Ops);
         }
@@ -160,7 +160,7 @@ public class PipelineBenchmarks
 
     private int WriteAndProcess(int offset)
     {
-        for (var i = 0; i < Ops; i++)
+        for (int i = 0; i < Ops; i++)
         {
             _producer.TryWrite(_topics[(offset + (i * 31)) % _topics.Length], 1, false, [], _payload);
         }

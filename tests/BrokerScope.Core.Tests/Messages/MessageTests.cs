@@ -9,8 +9,8 @@ public class MessagePropertyTests
     [Fact]
     public void Round_trips_all_kinds()
     {
-        var buffer = new ReusableBufferWriter();
-        var w = new MessagePropertyWriter(buffer);
+        ReusableBufferWriter buffer = new ReusableBufferWriter();
+        MessagePropertyWriter w = new MessagePropertyWriter(buffer);
         w.WriteString(MessagePropertyKind.ContentType, "application/json");
         w.WriteString(MessagePropertyKind.ResponseTopic, null); // skipped
         w.WriteString(MessagePropertyKind.ResponseTopic, "reply/to");
@@ -21,7 +21,7 @@ public class MessagePropertyTests
         w.WriteUserProperty("k2", "v2"u8);
         w.WriteUInt32(MessagePropertyKind.SubscriptionIdentifier, 7);
 
-        var r = new MessagePropertyReader(buffer.WrittenSpan);
+        MessagePropertyReader r = new MessagePropertyReader(buffer.WrittenSpan);
         Assert.True(r.MoveNext());
         Assert.Equal(MessagePropertyKind.ContentType, r.Kind);
         Assert.Equal("application/json", Encoding.UTF8.GetString(r.Value));
@@ -54,12 +54,12 @@ public class MessagePropertyTests
     [InlineData(20_000)]
     public void Handles_multi_byte_lengths(int length)
     {
-        var value = new string('x', length);
-        var buffer = new ReusableBufferWriter();
-        var w = new MessagePropertyWriter(buffer);
+        string value = new string('x', length);
+        ReusableBufferWriter buffer = new ReusableBufferWriter();
+        MessagePropertyWriter w = new MessagePropertyWriter(buffer);
         w.WriteString(MessagePropertyKind.ContentType, value);
         w.WriteUserProperty(value, value);
-        var r = new MessagePropertyReader(buffer.WrittenSpan);
+        MessagePropertyReader r = new MessagePropertyReader(buffer.WrittenSpan);
         Assert.True(r.MoveNext());
         Assert.Equal(length, r.Value.Length);
         Assert.True(r.MoveNext());
@@ -71,7 +71,7 @@ public class MessagePropertyTests
     [Fact]
     public void User_property_arguments_are_validated()
     {
-        var buffer = new ReusableBufferWriter();
+        ReusableBufferWriter buffer = new ReusableBufferWriter();
         Assert.Throws<ArgumentNullException>(() => new MessagePropertyWriter(buffer).WriteUserProperty(null!, "v"));
         Assert.Throws<ArgumentNullException>(() => new MessagePropertyWriter(buffer).WriteUserProperty("k", (string)null!));
         Assert.Throws<ArgumentNullException>(() => new MessagePropertyWriter(buffer).WriteUserProperty(null!, "v"u8));
@@ -103,9 +103,9 @@ public class PayloadClassifierTests
     [Fact]
     public void Classifying_valid_payloads_allocates_nothing()
     {
-        var json = "{\"temperature\":21.5,\"unit\":\"C\",\"tags\":[1,2,3]}"u8.ToArray();
-        var text = "some plain text payload"u8.ToArray();
-        var bytes = TestUtil.Allocated(() =>
+        byte[] json = "{\"temperature\":21.5,\"unit\":\"C\",\"tags\":[1,2,3]}"u8.ToArray();
+        byte[] text = "some plain text payload"u8.ToArray();
+        long bytes = TestUtil.Allocated(() =>
         {
             PayloadClassifier.Classify(json);
             PayloadClassifier.Classify(text);

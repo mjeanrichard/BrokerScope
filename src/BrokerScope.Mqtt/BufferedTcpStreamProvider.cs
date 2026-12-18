@@ -14,7 +14,7 @@ internal sealed class BufferedTcpStreamProvider(int readBufferSize) : IMqttClien
 {
     public async Task<Stream> ConnectAsync(EndPoint brokerEndPoint, CancellationToken cancellationToken)
     {
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true, ReceiveBufferSize = readBufferSize * 4 };
+        Socket socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true, ReceiveBufferSize = readBufferSize * 4 };
         try
         {
             await socket.ConnectAsync(brokerEndPoint, cancellationToken).ConfigureAwait(false);
@@ -124,7 +124,7 @@ internal sealed class ReadBufferedStream(Stream inner, int bufferSize) : Stream
 
     private int CopyBuffered(Span<byte> destination)
     {
-        var count = Math.Min(destination.Length, _length - _position);
+        int count = Math.Min(destination.Length, _length - _position);
         _buffer.AsSpan(_position, count).CopyTo(destination);
         _position += count;
         return count;

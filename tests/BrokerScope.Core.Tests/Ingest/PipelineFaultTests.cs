@@ -34,7 +34,7 @@ public class PipelineFaultTests
 {
     private static async Task WaitUntil(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
         while (!condition() && DateTime.UtcNow < deadline)
         {
             await Task.Delay(1);
@@ -46,13 +46,13 @@ public class PipelineFaultTests
     [Fact]
     public void Sink_failing_in_write_is_detached_and_completed()
     {
-        using var pipeline = new IngestPipeline();
-        var bad = new ThrowingSink { OnWrite = () => throw new InvalidOperationException("write") };
-        var good = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline();
+        ThrowingSink bad = new ThrowingSink { OnWrite = () => throw new InvalidOperationException("write") };
+        CollectingSink good = new CollectingSink();
         pipeline.AddSink(bad);
         pipeline.AddSink(good);
-        var producer = pipeline.AddConnection("c");
-        for (var i = 0; i < 3; i++)
+        IngestProducer producer = pipeline.AddConnection("c");
+        for (int i = 0; i < 3; i++)
         {
             producer.TryWrite("t", 0, false, [], "x"u8);
         }
@@ -72,16 +72,16 @@ public class PipelineFaultTests
     [Fact]
     public void Sink_failing_in_end_batch_or_complete_is_detached()
     {
-        using var pipeline = new IngestPipeline();
-        var bad = new ThrowingSink
+        using IngestPipeline pipeline = new IngestPipeline();
+        ThrowingSink bad = new ThrowingSink
         {
             OnEndBatch = () => throw new InvalidOperationException("flush"),
             OnComplete = () => throw new InvalidOperationException("close"),
         };
-        var good = new CollectingSink();
+        CollectingSink good = new CollectingSink();
         pipeline.AddSink(bad);
         pipeline.AddSink(good);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         producer.TryWrite("t", 0, false, [], "x"u8);
         pipeline.ProcessAvailable();
         producer.TryWrite("t", 0, false, [], "x"u8);
@@ -94,8 +94,8 @@ public class PipelineFaultTests
     [Fact]
     public async Task Sink_removed_during_its_failing_write_is_completed_once()
     {
-        using var pipeline = new IngestPipeline();
-        var sink = new ThrowingSink();
+        using IngestPipeline pipeline = new IngestPipeline();
+        ThrowingSink sink = new ThrowingSink();
         Task? removal = null;
         sink.OnWrite = () =>
         {
@@ -103,7 +103,7 @@ public class PipelineFaultTests
             throw new InvalidOperationException("write");
         };
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         pipeline.Start();
         producer.TryWrite("t", 0, false, [], "x"u8);
         await WaitUntil(() => removal is not null);
@@ -114,16 +114,16 @@ public class PipelineFaultTests
     [Fact]
     public async Task Failing_complete_faults_the_removal_and_does_not_stop_others()
     {
-        var pipeline = new IngestPipeline();
-        var removed = new ThrowingSink { OnComplete = () => throw new InvalidOperationException("close") };
-        var failingOnStop = new ThrowingSink { OnComplete = () => throw new InvalidOperationException("close") };
-        var good = new CollectingSink();
+        IngestPipeline pipeline = new IngestPipeline();
+        ThrowingSink removed = new ThrowingSink { OnComplete = () => throw new InvalidOperationException("close") };
+        ThrowingSink failingOnStop = new ThrowingSink { OnComplete = () => throw new InvalidOperationException("close") };
+        CollectingSink good = new CollectingSink();
         pipeline.AddSink(removed);
         pipeline.AddSink(failingOnStop);
         pipeline.AddSink(good);
         pipeline.Start();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RemoveSinkAsync(removed).WaitAsync(TimeSpan.FromSeconds(5)));
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => pipeline.RemoveSinkAsync(removed).WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal("close", error.Message);
 
         pipeline.Dispose();
@@ -134,10 +134,10 @@ public class PipelineFaultTests
     [Fact]
     public async Task Fatal_error_stops_the_pipeline_and_completes_sinks()
     {
-        using var pipeline = new IngestPipeline();
-        var sink = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline();
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         pipeline.OnBatchForTesting = () => throw new InvalidOperationException("boom");
         pipeline.Start();
         Assert.True(pipeline.IsRunning);
@@ -147,7 +147,7 @@ public class PipelineFaultTests
         await WaitUntil(() => sink.Completed == 1);
         Assert.Equal("boom", pipeline.Error!.Message);
         Assert.False(producer.TryWrite("t", 0, false, [], "x"u8));
-        var addError = Assert.Throws<InvalidOperationException>(() => pipeline.AddSink(new CollectingSink()));
+        InvalidOperationException addError = Assert.Throws<InvalidOperationException>(() => pipeline.AddSink(new CollectingSink()));
         Assert.Same(pipeline.Error, addError.InnerException);
         await pipeline.RemoveSinkAsync(sink); // already detached
         pipeline.Stop();

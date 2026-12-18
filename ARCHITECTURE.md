@@ -46,6 +46,162 @@ recordings/<start>_<connection>/
 - **UI** – tree, message details, controls (not started). Reads tree/window under `SyncRoot`, drains tree changes a few times per second.
 - Hot paths allocate nothing in steady state (verified by tests and benchmarks). The only per-message allocations are MQTTnet's.
 
+## Diagrams
+
+### Decomposition
+```plantuml
+@startuml
+skinparam componentStyle rectangle
+actor User
+node "MQTT broker" as Broker
+database "Recording files\n*.jsonl, *.meta.json" as Files
+
+package "UI (Avalonia, not started)" {
+  [Views / view models] as UI
+}
+package "BrokerScope.Mqtt" {
+  [BrokerConnection]
+}
+package "BrokerScope.Core" {
+  [IngestProducer\n(one per connection)] as Producer
+  [SubscriptionSet]
+  [IngestPipeline] as Pipeline
+  [BatchClassifier]
+  [TopicTree]
+  [MessageWindow]
+  package "Recording" {
+    [SingleFileRecordingSink] as Single
+    [PerSubscriptionRecordingSink] as PerSub
+    [JsonlFormatter]
+    [RecordingReader]
+  }
+}
+
+User --> UI
+UI --> BrokerConnection : connect / subscribe
+UI --> Pipeline : start / stop,\nAddSink / RemoveSinkAsync
+UI ..> TopicTree : read under SyncRoot
+UI ..> MessageWindow : read under SyncRoot
+Broker --> BrokerConnection : PUBLISH (3.1.1 / 5)
+BrokerConnection --> Producer : TryWrite (copy)
+BrokerConnection --> SubscriptionSet : replace on (un)subscribe
+Producer --> Pipeline : SPSC ring
+Pipeline --> TopicTree
+Pipeline --> MessageWindow
+Pipeline --> BatchClassifier : payload kind
+Pipeline --> Single : Write / EndBatch
+Pipeline --> PerSub : Write / EndBatch
+Pipeline ..> SubscriptionSet : match mask
+Single --> JsonlFormatter
+PerSub --> JsonlFormatter
+Single --> Files
+PerSub --> Files
+RecordingReader --> Files
+@enduml
+```
+
+### Message flow (one batch)
+```plantuml
+@startuml
+box "MQTT client thread"
+participant BrokerConnection
+participant IngestProducer
+end box
+box "Ingest thread"
+participant IngestPipeline
+participant TopicTree
+participant MessageWindow
+participant "Recording sinks" as Sinks
+end box
+box "Classifier workers"
+participant BatchClassifier
+end box
+
+BrokerConnection -> IngestProducer : TryWrite(topic, qos, retain, props, payload)
+alt ring full
+  IngestProducer -> IngestProducer : Block until space, or Drop (counted)
+end
+IngestProducer -> IngestPipeline : SignalData (only if consumer sleeps)
+...
+IngestPipeline -> IngestProducer : Available, GetEntry(i)
+opt sinks attached
+  IngestPipeline ->> BatchClassifier : Begin(batch)
+end
+group lock SyncRoot
+  loop each message
+    IngestPipeline -> TopicTree : GetOrAddTopic, RecordMessage
+    IngestPipeline -> MessageWindow : Add (evicts per topic / memory cap)
+    IngestPipeline -> TopicTree : subscription mask (cached per node)
+  end
+end
+opt sinks attached
+  IngestPipeline -> BatchClassifier : End (helps, waits)
+  loop each message
+    IngestPipeline -> Sinks : Write(message, mask, kind)
+  end
+  IngestPipeline -> Sinks : EndBatch (flush)
+end
+IngestPipeline -> IngestProducer : Release(count)
+@enduml
+```
+
+### Recording (per subscription)
+```plantuml
+@startuml
+actor User
+participant UI
+participant IngestPipeline
+participant PerSubscriptionRecordingSink as Sink
+participant "RecordingFileSet\n(one per filter)" as FileSet
+database Disk
+
+User -> UI : start recording
+UI -> Sink : new(recording folder, options)
+UI -> IngestPipeline : AddSink(sink)
+loop each batch (ingest thread)
+  IngestPipeline -> Sink : Write(message)
+  Sink -> Sink : free disk check every N bytes
+  opt first message of a filter
+    Sink -> Disk : folder + subscription.json
+  end
+  Sink -> FileSet : Append(line) per matched subscription
+  opt size / count limit reached
+    FileSet -> Disk : close file, write .meta.json, open next
+  end
+  IngestPipeline -> Sink : EndBatch
+  FileSet -> Disk : write buffered lines
+end
+alt low disk space or any error
+  Sink -> Disk : close files
+  Sink -> Sink : Status = StoppedLowDiskSpace / Faulted
+end
+User -> UI : stop recording
+UI -> IngestPipeline : RemoveSinkAsync(sink)
+IngestPipeline -> Sink : Complete() after current batch (ingest thread)
+Sink -> Disk : flush, close, .meta.json
+IngestPipeline --> UI : task completes
+@enduml
+```
+
+### UI refresh (planned)
+```plantuml
+@startuml
+participant "UI timer\n(few times per second)" as UI
+participant IngestPipeline
+participant TopicTree
+participant MessageWindow
+
+UI -> IngestPipeline : lock SyncRoot
+activate UI
+UI -> TopicTree : DrainChanges(list)
+UI -> TopicTree : counts, timestamps, preview of changed nodes
+UI -> MessageWindow : GetTopicMessages(selected) / TryGetLatest
+UI -> IngestPipeline : release SyncRoot
+deactivate UI
+UI -> UI : update view models outside the lock
+@enduml
+```
+
 ## Requirements
 - Monitor and record MQTT messages.
 - Show topics as a tree.

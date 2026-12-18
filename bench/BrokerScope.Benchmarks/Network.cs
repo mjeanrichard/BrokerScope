@@ -18,54 +18,54 @@ internal static class Network
 {
     public static async Task RunAsync(string host, int port, int messages, int publishers)
     {
-        var topics = TestData.Topics(10_000);
-        var payload = TestData.JsonPayload();
-        using var pipeline = new IngestPipeline();
-        var producer = pipeline.AddConnection("network");
-        await using var connection = new BrokerConnection(producer, new BrokerConnectionOptions { Host = host, Port = port, ClientId = "brokerscope-bench" });
+        string[] topics = TestData.Topics(10_000);
+        byte[] payload = TestData.JsonPayload();
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("network");
+        await using BrokerConnection connection = new BrokerConnection(producer, new BrokerConnectionOptions { Host = host, Port = port, ClientId = "brokerscope-bench" });
         await connection.ConnectAsync();
         await connection.SubscribeAsync(["site/#"]);
         pipeline.Start();
 
-        var clients = new List<IMqttClient>();
-        for (var i = 0; i < publishers; i++)
+        List<IMqttClient> clients = new List<IMqttClient>();
+        for (int i = 0; i < publishers; i++)
         {
-            var client = new MqttClientFactory().CreateMqttClient();
+            IMqttClient client = new MqttClientFactory().CreateMqttClient();
             await client.ConnectAsync(new MqttClientOptionsBuilder().WithTcpServer(host, port).WithClientId($"bench-pub-{i}").Build());
             clients.Add(client);
         }
 
         GC.Collect();
-        var gc0 = GC.CollectionCount(0);
-        var gc1 = GC.CollectionCount(1);
-        var gc2 = GC.CollectionCount(2);
-        var allocated = GC.GetTotalAllocatedBytes(precise: true);
-        var sw = Stopwatch.StartNew();
+        int gc0 = GC.CollectionCount(0);
+        int gc1 = GC.CollectionCount(1);
+        int gc2 = GC.CollectionCount(2);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true);
+        Stopwatch sw = Stopwatch.StartNew();
 
-        var perPublisher = messages / publishers;
+        int perPublisher = messages / publishers;
         await Task.WhenAll(clients.Select((client, index) => Task.Run(async () =>
         {
-            var message = new MqttApplicationMessageBuilder().WithTopic(topics[index]).WithPayload(payload).WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtMostOnce).Build();
-            for (var i = 0; i < perPublisher; i++)
+            MqttApplicationMessage message = new MqttApplicationMessageBuilder().WithTopic(topics[index]).WithPayload(payload).WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtMostOnce).Build();
+            for (int i = 0; i < perPublisher; i++)
             {
                 message.Topic = topics[((i * publishers) + index) % topics.Length];
                 await client.PublishAsync(message);
             }
         })));
-        var publishSeconds = sw.Elapsed.TotalSeconds;
+        double publishSeconds = sw.Elapsed.TotalSeconds;
 
         // Wait until no more messages arrive.
-        var last = -1L;
+        long last = -1L;
         while (pipeline.ProcessedCount != last)
         {
             last = pipeline.ProcessedCount;
             await Task.Delay(500);
         }
 
-        var seconds = sw.Elapsed.TotalSeconds - 0.5;
-        var received = pipeline.ProcessedCount;
-        var allocPerMessage = (double)(GC.GetTotalAllocatedBytes(precise: true) - allocated) / Math.Max(1, received);
-        using var process = Process.GetCurrentProcess();
+        double seconds = sw.Elapsed.TotalSeconds - 0.5;
+        long received = pipeline.ProcessedCount;
+        double allocPerMessage = (double)(GC.GetTotalAllocatedBytes(precise: true) - allocated) / Math.Max(1, received);
+        using Process process = Process.GetCurrentProcess();
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Network: {messages:N0} x {payload.Length} B QoS 0 via {host}:{port}, {publishers} publishers (in this process)"));
         Console.WriteLine();
         Console.WriteLine("| published msg/s | received | received msg/s | alloc B/msg (incl. publishers + MQTTnet) | GC 0/1/2 | dropped | WS MB |");
@@ -74,7 +74,7 @@ internal static class Network
             CultureInfo.InvariantCulture,
             $"| {messages / publishSeconds:N0} | {received:N0} | {received / seconds:N0} | {allocPerMessage:N0} | {GC.CollectionCount(0) - gc0}/{GC.CollectionCount(1) - gc1}/{GC.CollectionCount(2) - gc2} | {producer.DroppedCount} | {process.WorkingSet64 / 1024 / 1024:N0} |"));
 
-        foreach (var client in clients)
+        foreach (IMqttClient client in clients)
         {
             await client.DisconnectAsync();
             client.Dispose();
@@ -88,24 +88,24 @@ internal static class Network
     /// </summary>
     public static async Task RunBlastAsync(int messages, bool rawClient = false)
     {
-        var topics = TestData.Topics(10_000);
-        var payload = TestData.JsonPayload();
+        string[] topics = TestData.Topics(10_000);
+        byte[] payload = TestData.JsonPayload();
         const int packetsPerBlock = 1000;
-        var block = BuildPublishBlock(topics, payload, packetsPerBlock);
-        var blocks = messages / packetsPerBlock;
+        byte[] block = BuildPublishBlock(topics, payload, packetsPerBlock);
+        int blocks = messages / packetsPerBlock;
 
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        using TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var serverTask = Task.Run(async () =>
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Task serverTask = Task.Run(async () =>
         {
-            using var socket = await listener.AcceptTcpClientAsync();
-            var stream = socket.GetStream();
+            using TcpClient socket = await listener.AcceptTcpClientAsync();
+            NetworkStream stream = socket.GetStream();
             await ReadPacketAsync(stream); // CONNECT
             await stream.WriteAsync(new byte[] { 0x20, 0x02, 0x00, 0x00 });
-            var subscribe = await ReadPacketAsync(stream);
+            byte[] subscribe = await ReadPacketAsync(stream);
             await stream.WriteAsync(new byte[] { 0x90, 0x03, subscribe[0], subscribe[1], 0x00 });
-            for (var i = 0; i < blocks; i++)
+            for (int i = 0; i < blocks; i++)
             {
                 await stream.WriteAsync(block);
             }
@@ -120,9 +120,9 @@ internal static class Network
             return;
         }
 
-        using var pipeline = new IngestPipeline();
-        var producer = pipeline.AddConnection("blast");
-        await using var connection = new BrokerConnection(producer, new BrokerConnectionOptions
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("blast");
+        await using BrokerConnection connection = new BrokerConnection(producer, new BrokerConnectionOptions
         {
             Host = "127.0.0.1",
             Port = port,
@@ -131,22 +131,22 @@ internal static class Network
         });
         await connection.ConnectAsync();
         GC.Collect();
-        var gc0 = GC.CollectionCount(0);
-        var gc1 = GC.CollectionCount(1);
-        var gc2 = GC.CollectionCount(2);
-        var allocated = GC.GetTotalAllocatedBytes(precise: true);
-        var sw = Stopwatch.StartNew();
+        int gc0 = GC.CollectionCount(0);
+        int gc1 = GC.CollectionCount(1);
+        int gc2 = GC.CollectionCount(2);
+        long allocated = GC.GetTotalAllocatedBytes(precise: true);
+        Stopwatch sw = Stopwatch.StartNew();
         pipeline.Start();
         await connection.SubscribeAsync(["site/#"]);
-        var expected = (long)blocks * packetsPerBlock;
+        long expected = (long)blocks * packetsPerBlock;
         while (pipeline.ProcessedCount < expected)
         {
             await Task.Delay(1);
         }
 
         sw.Stop();
-        var allocPerMessage = (double)(GC.GetTotalAllocatedBytes(precise: true) - allocated) / expected;
-        using var process = Process.GetCurrentProcess();
+        double allocPerMessage = (double)(GC.GetTotalAllocatedBytes(precise: true) - allocated) / expected;
+        using Process process = Process.GetCurrentProcess();
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Receive path: {expected:N0} x {payload.Length} B QoS 0 PUBLISH over loopback TCP (MQTT 3.1.1), 10,000 topics"));
         Console.WriteLine();
         Console.WriteLine("| msg/s | MB/s | alloc B/msg (MQTTnet client + ours) | GC 0/1/2 | dropped | WS MB |");
@@ -161,7 +161,7 @@ internal static class Network
     /// <summary>MQTTnet client with an empty handler: the library's own ceiling.</summary>
     private static async Task RunRawClientAsync(int port, long expected)
     {
-        using var client = new MqttClientFactory().CreateMqttClient();
+        using IMqttClient client = new MqttClientFactory().CreateMqttClient();
         long received = 0;
         client.ApplicationMessageReceivedAsync += _ =>
         {
@@ -171,9 +171,9 @@ internal static class Network
         await client.ConnectAsync(new MqttClientOptionsBuilder().WithTcpServer("127.0.0.1", port)
             .WithProtocolVersion(MQTTnet.Formatter.MqttProtocolVersion.V311).WithKeepAlivePeriod(TimeSpan.Zero).Build());
         GC.Collect();
-        var allocated = GC.GetTotalAllocatedBytes(precise: true);
-        var gc2 = GC.CollectionCount(2);
-        var sw = Stopwatch.StartNew();
+        long allocated = GC.GetTotalAllocatedBytes(precise: true);
+        int gc2 = GC.CollectionCount(2);
+        Stopwatch sw = Stopwatch.StartNew();
         await client.SubscribeAsync("site/#");
         while (Volatile.Read(ref received) < expected)
         {
@@ -189,15 +189,15 @@ internal static class Network
 
     private static byte[] BuildPublishBlock(string[] topics, byte[] payload, int count)
     {
-        using var ms = new MemoryStream();
-        for (var i = 0; i < count; i++)
+        using MemoryStream ms = new MemoryStream();
+        for (int i = 0; i < count; i++)
         {
-            var topic = System.Text.Encoding.UTF8.GetBytes(topics[(i * 7) % topics.Length]);
-            var remaining = 2 + topic.Length + payload.Length;
+            byte[] topic = System.Text.Encoding.UTF8.GetBytes(topics[(i * 7) % topics.Length]);
+            int remaining = 2 + topic.Length + payload.Length;
             ms.WriteByte(0x30);
             do
             {
-                var b = (byte)(remaining % 128);
+                byte b = (byte)(remaining % 128);
                 remaining /= 128;
                 ms.WriteByte(remaining > 0 ? (byte)(b | 0x80) : b);
             }
@@ -215,14 +215,14 @@ internal static class Network
     /// <summary>Reads one MQTT packet and returns its variable header + payload.</summary>
     private static async Task<byte[]> ReadPacketAsync(NetworkStream stream)
     {
-        var header = new byte[1];
+        byte[] header = new byte[1];
         if (await stream.ReadAsync(header) == 0)
         {
             return [];
         }
 
-        var length = 0;
-        var shift = 0;
+        int length = 0;
+        int shift = 0;
         while (true)
         {
             await stream.ReadExactlyAsync(header);
@@ -234,7 +234,7 @@ internal static class Network
             }
         }
 
-        var body = new byte[length];
+        byte[] body = new byte[length];
         await stream.ReadExactlyAsync(body);
         return body;
     }

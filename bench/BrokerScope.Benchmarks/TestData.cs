@@ -7,8 +7,8 @@ internal static class TestData
     /// <summary>~1 KB JSON payload (typical telemetry document).</summary>
     public static byte[] JsonPayload(int size = 1024)
     {
-        var sb = new StringBuilder("{\"device\":\"sensor-0042\",\"ts\":1765966530123,\"values\":[");
-        var i = 0;
+        StringBuilder sb = new StringBuilder("{\"device\":\"sensor-0042\",\"ts\":1765966530123,\"values\":[");
+        int i = 0;
         while (sb.Length < size - 40)
         {
             if (i > 0)
@@ -28,7 +28,7 @@ internal static class TestData
 
     public static byte[] BinaryPayload(int size = 1024)
     {
-        var data = new byte[size];
+        byte[] data = new byte[size];
         new Random(42).NextBytes(data);
         data[0] = 0xFF; // guarantees invalid UTF-8
         return data;
@@ -37,8 +37,8 @@ internal static class TestData
     /// <summary>Topics like <c>site/3/line/17/machine/912/sensor/4</c>.</summary>
     public static string[] Topics(int count)
     {
-        var topics = new string[count];
-        for (var i = 0; i < count; i++)
+        string[] topics = new string[count];
+        for (int i = 0; i < count; i++)
         {
             topics[i] = $"site/{i % 10}/line/{i / 10 % 100}/machine/{i / 1000}/sensor/{i % 7}";
         }

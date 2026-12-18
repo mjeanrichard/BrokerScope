@@ -2,6 +2,7 @@ using System.Buffers;
 using BrokerScope.Core.Ingest;
 using BrokerScope.Core.Recording;
 using BrokerScope.Core.Topics;
+using BrokerScope.Core.Window;
 using Microsoft.Extensions.Time.Testing;
 
 namespace BrokerScope.Core.Tests.Ingest;
@@ -49,11 +50,11 @@ public class IngestProducerTests
     [Fact]
     public void Writes_span_and_sequence_payloads()
     {
-        var time = new FakeTimeProvider(new DateTimeOffset(TestUtil.Ticks, TimeSpan.Zero));
-        using var pipeline = new IngestPipeline(new IngestPipelineOptions { TimeProvider = time });
-        var sink = new CollectingSink();
+        FakeTimeProvider time = new FakeTimeProvider(new DateTimeOffset(TestUtil.Ticks, TimeSpan.Zero));
+        using IngestPipeline pipeline = new IngestPipeline(new IngestPipelineOptions { TimeProvider = time });
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         Assert.Equal("c", producer.Name);
         Assert.Equal(0, producer.ConnectionIndex);
         Assert.Equal(BackpressureMode.Block, producer.Backpressure);
@@ -66,16 +67,16 @@ public class IngestProducerTests
         Assert.Equal(3, pipeline.ProcessAvailable());
         Assert.Equal(["span", "single", "multi-segment"], sink.Messages.Select(m => m.Payload));
         Assert.All(sink.Messages, m => Assert.Equal(TestUtil.Ticks, m.Ticks));
-        Assert.True(pipeline.Window.TryGetLatest(pipeline.Tree.Find(0, "a"), out var latest));
+        Assert.True(pipeline.Window.TryGetLatest(pipeline.Tree.Find(0, "a"), out MessageView latest));
         Assert.Equal(new byte[] { 7 }, latest.Properties.ToArray());
     }
 
     [Fact]
     public void Drops_when_full_in_drop_mode()
     {
-        using var pipeline = new IngestPipeline(Small());
-        var producer = pipeline.AddConnection("c");
-        for (var i = 0; i < 4; i++)
+        using IngestPipeline pipeline = new IngestPipeline(Small());
+        IngestProducer producer = pipeline.AddConnection("c");
+        for (int i = 0; i < 4; i++)
         {
             Assert.True(producer.TryWrite("t", 0, false, [], new byte[10]));
         }
@@ -93,8 +94,8 @@ public class IngestProducerTests
     [Fact]
     public void Drops_messages_larger_than_the_buffer()
     {
-        using var pipeline = new IngestPipeline(Small(BackpressureMode.Block));
-        var producer = pipeline.AddConnection("c");
+        using IngestPipeline pipeline = new IngestPipeline(Small(BackpressureMode.Block));
+        IngestProducer producer = pipeline.AddConnection("c");
         Assert.False(producer.TryWrite("t", 0, false, [], new byte[2000]));
         Assert.Equal(1, producer.DroppedCount);
         Assert.Throws<ArgumentNullException>(() => producer.TryWrite(null!, 0, false, [], []));
@@ -103,20 +104,20 @@ public class IngestProducerTests
     [Fact]
     public void Wraps_around_the_byte_ring()
     {
-        using var pipeline = new IngestPipeline(Small(bytes: 1024, entries: 8));
-        var sink = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline(Small(bytes: 1024, entries: 8));
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
-        for (var round = 0; round < 10; round++)
+        IngestProducer producer = pipeline.AddConnection("c");
+        for (int round = 0; round < 10; round++)
         {
-            var payload = new string((char)('a' + round), 300 + round);
+            string payload = new string((char)('a' + round), 300 + round);
             Assert.True(producer.TryWrite("t", 0, false, [], System.Text.Encoding.UTF8.GetBytes(payload)));
             Assert.True(producer.TryWrite("t", 0, false, [], System.Text.Encoding.UTF8.GetBytes(payload)));
             pipeline.ProcessAvailable();
         }
 
         Assert.Equal(20, sink.Messages.Count);
-        for (var round = 0; round < 10; round++)
+        for (int round = 0; round < 10; round++)
         {
             Assert.Equal(new string((char)('a' + round), 300 + round), sink.Messages[round * 2].Payload);
         }
@@ -127,12 +128,12 @@ public class IngestProducerTests
     [Fact]
     public void Blocks_until_the_consumer_frees_space()
     {
-        using var pipeline = new IngestPipeline(Small(BackpressureMode.Block, bytes: 4096, entries: 4));
-        var sink = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline(Small(BackpressureMode.Block, bytes: 4096, entries: 4));
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         pipeline.Start();
-        for (var i = 0; i < 2000; i++)
+        for (int i = 0; i < 2000; i++)
         {
             Assert.True(producer.TryWrite("t", 0, false, [], new byte[500]));
         }
@@ -145,11 +146,11 @@ public class IngestProducerTests
     [Fact]
     public async Task Blocked_producer_is_released_on_stop()
     {
-        var pipeline = new IngestPipeline(Small(BackpressureMode.Block, entries: 2));
-        var producer = pipeline.AddConnection("c");
+        IngestPipeline pipeline = new IngestPipeline(Small(BackpressureMode.Block, entries: 2));
+        IngestProducer producer = pipeline.AddConnection("c");
         Assert.True(producer.TryWrite("t", 0, false, [], []));
         Assert.True(producer.TryWrite("t", 0, false, [], []));
-        var blocked = Task.Run(() => producer.TryWrite("t", 0, false, [], []));
+        Task<bool> blocked = Task.Run(() => producer.TryWrite("t", 0, false, [], []));
         Thread.Sleep(100);
         Assert.False(blocked.IsCompleted);
         pipeline.Dispose();
@@ -165,14 +166,14 @@ public class IngestProducerTests
     [Fact]
     public void Write_and_process_allocate_nothing()
     {
-        using var pipeline = new IngestPipeline(new IngestPipelineOptions { IngestBufferBytes = 1 << 20, IngestQueueEntries = 1024 });
-        var producer = pipeline.AddConnection("c");
+        using IngestPipeline pipeline = new IngestPipeline(new IngestPipelineOptions { IngestBufferBytes = 1 << 20, IngestQueueEntries = 1024 });
+        IngestProducer producer = pipeline.AddConnection("c");
         producer.Subscriptions = SubscriptionSet.Empty.With(["plant/#"]);
-        var payload = "{\"temperature\":21.5}"u8.ToArray();
-        var props = new byte[10];
-        var bytes = TestUtil.Allocated(() =>
+        byte[] payload = "{\"temperature\":21.5}"u8.ToArray();
+        byte[] props = new byte[10];
+        long bytes = TestUtil.Allocated(() =>
         {
-            for (var i = 0; i < 500; i++)
+            for (int i = 0; i < 500; i++)
             {
                 producer.TryWrite("plant/line1/temp", 1, false, props, payload);
             }
@@ -184,8 +185,8 @@ public class IngestProducerTests
 
     private static ReadOnlySequence<byte> MultiSegment(string a, string b)
     {
-        var first = new Segment(System.Text.Encoding.UTF8.GetBytes(a), 0);
-        var last = first.Append(System.Text.Encoding.UTF8.GetBytes(b));
+        Segment first = new Segment(System.Text.Encoding.UTF8.GetBytes(a), 0);
+        Segment last = first.Append(System.Text.Encoding.UTF8.GetBytes(b));
         return new ReadOnlySequence<byte>(first, 0, last, b.Length);
     }
 
@@ -199,7 +200,7 @@ public class IngestProducerTests
 
         public Segment Append(byte[] data)
         {
-            var next = new Segment(data, RunningIndex + Memory.Length);
+            Segment next = new Segment(data, RunningIndex + Memory.Length);
             Next = next;
             return next;
         }
@@ -211,10 +212,10 @@ public class IngestPipelineTests
     [Fact]
     public void Updates_tree_window_and_sinks_with_subscription_masks()
     {
-        using var pipeline = new IngestPipeline();
-        var sink = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline();
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         producer.Subscriptions = SubscriptionSet.Empty.With(["a/#", "a/+/c"]);
         producer.TryWrite("a/b/c", 0, false, [], "1"u8);
         producer.TryWrite("a/x", 0, false, [], "2"u8);
@@ -238,12 +239,12 @@ public class IngestPipelineTests
     [Fact]
     public void Processes_multiple_connections_in_batches()
     {
-        using var pipeline = new IngestPipeline(new IngestPipelineOptions { MaxBatchSize = 2 });
-        var sink = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline(new IngestPipelineOptions { MaxBatchSize = 2 });
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var p1 = pipeline.AddConnection("one");
-        var p2 = pipeline.AddConnection("two");
-        for (var i = 0; i < 3; i++)
+        IngestProducer p1 = pipeline.AddConnection("one");
+        IngestProducer p2 = pipeline.AddConnection("two");
+        for (int i = 0; i < 3; i++)
         {
             p1.TryWrite("t", 0, false, [], "1"u8);
             p2.TryWrite("t", 0, false, [], "2"u8);
@@ -258,8 +259,8 @@ public class IngestPipelineTests
     [Fact]
     public void Without_sinks_only_tree_and_window_are_updated()
     {
-        using var pipeline = new IngestPipeline();
-        var producer = pipeline.AddConnection("c");
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("c");
         producer.TryWrite("t", 0, false, [], "1"u8);
         Assert.Equal(1, pipeline.ProcessAvailable());
         Assert.Equal(0, pipeline.ProcessAvailable());
@@ -269,7 +270,7 @@ public class IngestPipelineTests
     [Fact]
     public async Task Lifecycle_rules()
     {
-        var pipeline = new IngestPipeline();
+        IngestPipeline pipeline = new IngestPipeline();
         Assert.False(pipeline.IsRunning);
         Assert.Throws<ArgumentNullException>(() => pipeline.AddConnection(null!));
         Assert.Throws<ArgumentNullException>(() => pipeline.AddSink(null!));
@@ -290,21 +291,21 @@ public class IngestPipelineTests
     [Fact]
     public async Task Removing_sinks_completes_them()
     {
-        using var pipeline = new IngestPipeline();
-        var unknown = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline();
+        CollectingSink unknown = new CollectingSink();
         await pipeline.RemoveSinkAsync(unknown);
         Assert.Equal(0, unknown.Completed);
 
-        var inline = new CollectingSink();
+        CollectingSink inline = new CollectingSink();
         pipeline.AddSink(inline);
         await pipeline.RemoveSinkAsync(inline);
         Assert.Equal(1, inline.Completed);
 
-        var threaded = new CollectingSink();
-        var kept = new CollectingSink();
+        CollectingSink threaded = new CollectingSink();
+        CollectingSink kept = new CollectingSink();
         pipeline.AddSink(threaded);
         pipeline.AddSink(kept);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         pipeline.Start();
         producer.TryWrite("t", 0, false, [], "1"u8);
         await pipeline.RemoveSinkAsync(threaded).WaitAsync(TimeSpan.FromSeconds(5));
@@ -319,12 +320,41 @@ public class IngestPipelineTests
     }
 
     [Fact]
+    public async Task Stop_refuses_to_deadlock()
+    {
+        using IngestPipeline pipeline = new IngestPipeline();
+        lock (pipeline.SyncRoot)
+        {
+            Assert.Throws<InvalidOperationException>(pipeline.Stop);
+        }
+
+        TaskCompletionSource<Exception?> fromConsumer = new TaskCompletionSource<Exception?>();
+        pipeline.OnBatchForTesting = () =>
+        {
+            try
+            {
+                pipeline.Stop();
+                fromConsumer.TrySetResult(null);
+            }
+            catch (InvalidOperationException ex)
+            {
+                fromConsumer.TrySetResult(ex);
+            }
+        };
+        IngestProducer producer = pipeline.AddConnection("c");
+        pipeline.Start();
+        producer.TryWrite("t", 0, false, [], "1"u8);
+        Assert.IsType<InvalidOperationException>(await fromConsumer.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(pipeline.IsRunning);
+    }
+
+    [Fact]
     public void Stop_without_thread_processes_queue_and_completes_sinks()
     {
-        var pipeline = new IngestPipeline();
-        var sink = new CollectingSink();
+        IngestPipeline pipeline = new IngestPipeline();
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producer = pipeline.AddConnection("c");
+        IngestProducer producer = pipeline.AddConnection("c");
         producer.TryWrite("t", 0, false, [], "1"u8);
         pipeline.Stop();
         Assert.Single(sink.Messages);
@@ -335,14 +365,14 @@ public class IngestPipelineTests
     [Fact]
     public async Task Consumer_thread_wakes_up_for_new_data()
     {
-        using var pipeline = new IngestPipeline();
-        var producer = pipeline.AddConnection("c");
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("c");
         pipeline.Start();
-        for (var round = 0; round < 5; round++)
+        for (int round = 0; round < 5; round++)
         {
             await Task.Delay(50); // let the consumer go to sleep
             producer.TryWrite("t", 0, false, [], "x"u8);
-            var deadline = DateTime.UtcNow.AddSeconds(5);
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
             while (pipeline.ProcessedCount < round + 1 && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(1);
@@ -355,14 +385,14 @@ public class IngestPipelineTests
     [Fact]
     public void Concurrent_producers_deliver_everything()
     {
-        using var pipeline = new IngestPipeline(new IngestPipelineOptions { IngestBufferBytes = 64 * 1024, IngestQueueEntries = 256 });
-        var sink = new CollectingSink();
+        using IngestPipeline pipeline = new IngestPipeline(new IngestPipelineOptions { IngestBufferBytes = 64 * 1024, IngestQueueEntries = 256 });
+        CollectingSink sink = new CollectingSink();
         pipeline.AddSink(sink);
-        var producers = Enumerable.Range(0, 3).Select(i => pipeline.AddConnection($"c{i}")).ToArray();
+        IngestProducer[] producers = Enumerable.Range(0, 3).Select(i => pipeline.AddConnection($"c{i}")).ToArray();
         pipeline.Start();
         Parallel.ForEach(producers, p =>
         {
-            for (var i = 0; i < 20_000; i++)
+            for (int i = 0; i < 20_000; i++)
             {
                 p.TryWrite($"t/{i % 100}", 0, false, [], new byte[100]);
             }

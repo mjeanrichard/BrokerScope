@@ -73,20 +73,22 @@ internal sealed class RecordingFileSet : IDisposable
 
         FileBytes += line.Length;
         FileMessages++;
-        _lastTicks = timestampTicks;
+        _firstTicks = Math.Min(_firstTicks, timestampTicks); // clocks of connections may differ or jump
+        _lastTicks = Math.Max(_lastTicks, timestampTicks);
         if (_writeSidecars && _topicIds.Add(topicId))
         {
             _topics.Add(topic);
         }
     }
 
-    /// <summary>Writes buffered bytes to the file (OS cache).</summary>
+    /// <summary>Writes buffered bytes to the file (OS cache). On failure the bytes are discarded, not retried.</summary>
     public void Flush()
     {
         if (_buffered > 0)
         {
-            _stream!.Write(_buffer, 0, _buffered);
+            int count = _buffered;
             _buffered = 0;
+            _stream!.Write(_buffer, 0, count);
         }
     }
 
@@ -99,7 +101,7 @@ internal sealed class RecordingFileSet : IDisposable
     private FileStream OpenNext(long timestampTicks)
     {
         Directory.CreateDirectory(_directory);
-        var path = Path.Combine(_directory, _fileName(_nextIndex++));
+        string path = Path.Combine(_directory, _fileName(_nextIndex++));
         while (_skipExisting && File.Exists(path))
         {
             path = Path.Combine(_directory, _fileName(_nextIndex++));
@@ -141,9 +143,9 @@ internal sealed class RecordingFileSet : IDisposable
 
     private void WriteSidecar(string dataPath)
     {
-        var path = Path.ChangeExtension(dataPath, ".meta.json");
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-        using var w = new Utf8JsonWriter(stream, new JsonWriterOptions
+        string path = Path.ChangeExtension(dataPath, ".meta.json");
+        using FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        using Utf8JsonWriter w = new Utf8JsonWriter(stream, new JsonWriterOptions
         {
             Encoder = JsonlFormatter.WriterOptions.Encoder,
             Indented = true,
@@ -155,7 +157,7 @@ internal sealed class RecordingFileSet : IDisposable
         w.WriteNumber(SidecarFields.Count, FileMessages);
         w.WriteNumber(SidecarFields.Bytes, FileBytes);
         w.WriteStartArray(SidecarFields.Topics);
-        for (var i = 0; i < _topics.Count; i++)
+        for (int i = 0; i < _topics.Count; i++)
         {
             w.WriteStringValue(_topics[i]);
             if (w.BytesPending > 64 * 1024)

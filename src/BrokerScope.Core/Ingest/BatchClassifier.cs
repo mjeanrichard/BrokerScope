@@ -29,7 +29,7 @@ internal sealed class BatchClassifier : IDisposable
     public BatchClassifier(int workerThreads)
     {
         _workers = new Thread[Math.Max(0, workerThreads)];
-        for (var i = 0; i < _workers.Length; i++)
+        for (int i = 0; i < _workers.Length; i++)
         {
             _workers[i] = new Thread(WorkerLoop) { IsBackground = true, Name = $"BrokerScope classify {i}" };
             _workers[i].Start();
@@ -64,7 +64,7 @@ internal sealed class BatchClassifier : IDisposable
         {
             Work();
             _done.Wait();
-            var error = _error;
+            Exception? error = _error;
             if (error is not null)
             {
                 _error = null;
@@ -75,7 +75,7 @@ internal sealed class BatchClassifier : IDisposable
         }
         else
         {
-            for (var i = 0; i < _count; i++)
+            for (int i = 0; i < _count; i++)
             {
                 _output![i] = ClassifyEntry(_producer!, i);
             }
@@ -93,12 +93,12 @@ internal sealed class BatchClassifier : IDisposable
         }
 
         _disposed = true;
-        for (var i = 0; i < _workers.Length; i++)
+        for (int i = 0; i < _workers.Length; i++)
         {
             _start.Release();
         }
 
-        foreach (var worker in _workers)
+        foreach (Thread worker in _workers)
         {
             worker.Join();
         }
@@ -109,7 +109,7 @@ internal sealed class BatchClassifier : IDisposable
 
     private static PayloadKind ClassifyEntry(IngestProducer producer, int index)
     {
-        ref var entry = ref producer.GetEntry(index);
+        ref IngestProducer.Entry entry = ref producer.GetEntry(index);
         return PayloadClassifier.Classify(producer.GetBytes(entry.Offset + entry.PropertiesLength, entry.PayloadLength));
     }
 
@@ -131,19 +131,19 @@ internal sealed class BatchClassifier : IDisposable
     {
         try
         {
-            var producer = _producer!;
-            var output = _output!;
-            var count = _count;
+            IngestProducer producer = _producer!;
+            PayloadKind[] output = _output!;
+            int count = _count;
             while (true)
             {
-                var start = (Interlocked.Increment(ref _nextChunk) - 1) * ChunkSize;
+                int start = (Interlocked.Increment(ref _nextChunk) - 1) * ChunkSize;
                 if (start >= count)
                 {
                     break;
                 }
 
-                var end = Math.Min(start + ChunkSize, count);
-                for (var i = start; i < end; i++)
+                int end = Math.Min(start + ChunkSize, count);
+                for (int i = start; i < end; i++)
                 {
                     output[i] = ClassifyEntry(producer, i);
                 }

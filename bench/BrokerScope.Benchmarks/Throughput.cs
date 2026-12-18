@@ -32,26 +32,26 @@ internal static class Throughput
 
     private static void Scenario(string name, int messages, Func<string, RecordingSink?> createSink, int? classifierThreads)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "brokerscope-bench", Guid.NewGuid().ToString("N"));
+        string dir = Path.Combine(Path.GetTempPath(), "brokerscope-bench", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            var topics = TestData.Topics(100_000);
-            var payload = TestData.JsonPayload();
-            var options = classifierThreads is { } threads
+            string[] topics = TestData.Topics(100_000);
+            byte[] payload = TestData.JsonPayload();
+            IngestPipelineOptions options = classifierThreads is { } threads
                 ? new IngestPipelineOptions { ClassifierThreads = threads }
                 : new IngestPipelineOptions();
-            using var pipeline = new IngestPipeline(options);
-            var producer = pipeline.AddConnection("bench");
+            using IngestPipeline pipeline = new IngestPipeline(options);
+            IngestProducer producer = pipeline.AddConnection("bench");
             producer.Subscriptions = SubscriptionSet.Empty.With(["site/#", "site/+/line/+/machine/+/sensor/4"]);
-            var sink = createSink(dir);
+            RecordingSink? sink = createSink(dir);
             if (sink is not null)
             {
                 pipeline.AddSink(sink);
             }
 
             pipeline.Start();
-            for (var i = 0; i < Warmup; i++)
+            for (int i = 0; i < Warmup; i++)
             {
                 producer.TryWrite(topics[i % topics.Length], 1, false, [], payload);
             }
@@ -61,16 +61,16 @@ internal static class Throughput
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
-            var gc0 = GC.CollectionCount(0);
-            var gc1 = GC.CollectionCount(1);
-            var gc2 = GC.CollectionCount(2);
-            var allocated = GC.GetTotalAllocatedBytes(precise: true);
-            var written = sink?.BytesWritten ?? 0;
-            var sw = Stopwatch.StartNew();
+            int gc0 = GC.CollectionCount(0);
+            int gc1 = GC.CollectionCount(1);
+            int gc2 = GC.CollectionCount(2);
+            long allocated = GC.GetTotalAllocatedBytes(precise: true);
+            long written = sink?.BytesWritten ?? 0;
+            Stopwatch sw = Stopwatch.StartNew();
 
-            var writer = new Thread(() =>
+            Thread writer = new Thread(() =>
             {
-                for (var i = 0; i < messages; i++)
+                for (int i = 0; i < messages; i++)
                 {
                     producer.TryWrite(topics[(i * 31) % topics.Length], 1, false, [], payload);
                 }
@@ -78,16 +78,16 @@ internal static class Throughput
             writer.Start();
             writer.Join();
             WaitFor(() => pipeline.ProcessedCount == Warmup + messages);
-            var writtenBytes = (sink?.BytesWritten ?? 0) - written;
+            long writtenBytes = (sink?.BytesWritten ?? 0) - written;
             if (sink is not null)
             {
                 pipeline.RemoveSinkAsync(sink).GetAwaiter().GetResult();
             }
 
             sw.Stop();
-            var seconds = sw.Elapsed.TotalSeconds;
-            var allocPerMessage = (double)(GC.GetTotalAllocatedBytes(precise: true) - allocated) / messages;
-            using var process = Process.GetCurrentProcess();
+            double seconds = sw.Elapsed.TotalSeconds;
+            double allocPerMessage = (double)(GC.GetTotalAllocatedBytes(precise: true) - allocated) / messages;
+            using Process process = Process.GetCurrentProcess();
             Out(
                 $"| {name} | {messages / seconds:N0} | {messages * (double)payload.Length / 1024 / 1024 / seconds:N0} | " +
                 $"{writtenBytes / 1024.0 / 1024.0 / seconds:N0} | {allocPerMessage:N2} | " +

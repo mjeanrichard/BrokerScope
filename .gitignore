@@ -5,3 +5,5 @@ obj/
 TestResults/
 coverage/
 BenchmarkDotNet.Artifacts/
+
+/_ReSharper*

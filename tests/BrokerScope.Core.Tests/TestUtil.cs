@@ -70,10 +70,10 @@ internal static class TestUtil
     public static long Allocated(Action action)
     {
         action(); // warm-up
-        var min = long.MaxValue;
-        for (var run = 0; run < 3; run++)
+        long min = long.MaxValue;
+        for (int run = 0; run < 3; run++)
         {
-            var before = GC.GetAllocatedBytesForCurrentThread();
+            long before = GC.GetAllocatedBytesForCurrentThread();
             action();
             min = Math.Min(min, GC.GetAllocatedBytesForCurrentThread() - before);
         }

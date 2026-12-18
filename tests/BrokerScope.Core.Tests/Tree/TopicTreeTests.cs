@@ -14,21 +14,21 @@ public class TopicTreeTests
     [Fact]
     public void Creates_levels_and_reuses_ancestors()
     {
-        var tree = new TopicTree();
-        var conn = tree.AddConnection("broker");
-        var root = tree.GetRoot(conn);
+        TopicTree tree = new TopicTree();
+        int conn = tree.AddConnection("broker");
+        int root = tree.GetRoot(conn);
         Assert.Equal(1, tree.ConnectionCount);
         Assert.Equal("broker", tree.GetName(root).ToString());
 
-        var abc = tree.GetOrAddTopic(conn, "a/b/c");
+        int abc = tree.GetOrAddTopic(conn, "a/b/c");
         Assert.Equal(4, tree.NodeCount);
-        var abd = tree.GetOrAddTopic(conn, "a/b/d");
+        int abd = tree.GetOrAddTopic(conn, "a/b/d");
         Assert.Equal(5, tree.NodeCount);
-        var x = tree.GetOrAddTopic(conn, "x");
+        int x = tree.GetOrAddTopic(conn, "x");
         Assert.Equal(6, tree.NodeCount);
         Assert.Equal(abc, tree.GetOrAddTopic(conn, "a/b/c"));
 
-        var ab = tree.GetParent(abc);
+        int ab = tree.GetParent(abc);
         Assert.Equal(ab, tree.GetParent(abd));
         Assert.Equal("a/b", tree.GetPath(ab));
         Assert.Equal("b", tree.GetName(ab).ToString());
@@ -51,11 +51,11 @@ public class TopicTreeTests
     [Fact]
     public void Handles_empty_levels()
     {
-        var tree = new TopicTree();
-        var conn = tree.AddConnection("c");
-        var id = tree.GetOrAddTopic(conn, "/a//b");
+        TopicTree tree = new TopicTree();
+        int conn = tree.AddConnection("c");
+        int id = tree.GetOrAddTopic(conn, "/a//b");
         Assert.Equal("b", tree.GetName(id).ToString());
-        var empty = tree.Find(conn, "");
+        int empty = tree.Find(conn, "");
         Assert.NotEqual(TopicTree.None, empty);
         Assert.Equal(string.Empty, tree.GetName(empty).ToString());
         Assert.Equal(5, tree.NodeCount); // root, "", "/a", "/a/", "/a//b"
@@ -64,17 +64,17 @@ public class TopicTreeTests
     [Fact]
     public void Index_grows_and_keeps_all_topics_findable()
     {
-        var tree = new TopicTree();
-        var c1 = tree.AddConnection("one");
-        var c2 = tree.AddConnection("two");
-        var ids = new Dictionary<string, int>();
-        for (var i = 0; i < 5000; i++)
+        TopicTree tree = new TopicTree();
+        int c1 = tree.AddConnection("one");
+        int c2 = tree.AddConnection("two");
+        Dictionary<string, int> ids = new Dictionary<string, int>();
+        for (int i = 0; i < 5000; i++)
         {
-            var topic = $"dev/{i % 37}/sensor{i}";
+            string topic = $"dev/{i % 37}/sensor{i}";
             ids[topic] = tree.GetOrAddTopic(i % 2 == 0 ? c1 : c2, topic);
         }
 
-        foreach (var (topic, id) in ids)
+        foreach ((string? topic, int id) in ids)
         {
             Assert.Equal(id, tree.GetOrAddTopic(tree.GetConnectionIndex(id), topic));
             Assert.Equal(topic, tree.GetPath(id));
@@ -86,11 +86,11 @@ public class TopicTreeTests
     [Fact]
     public void Connections_are_separate()
     {
-        var tree = new TopicTree();
-        var c1 = tree.AddConnection("one");
-        var c2 = tree.AddConnection("two");
-        var t1 = tree.GetOrAddTopic(c1, "a");
-        var t2 = tree.GetOrAddTopic(c2, "a");
+        TopicTree tree = new TopicTree();
+        int c1 = tree.AddConnection("one");
+        int c2 = tree.AddConnection("two");
+        int t1 = tree.GetOrAddTopic(c1, "a");
+        int t2 = tree.GetOrAddTopic(c2, "a");
         Assert.NotEqual(t1, t2);
         Assert.Equal(tree.GetRoot(c2), tree.GetParent(t2));
     }
@@ -98,11 +98,11 @@ public class TopicTreeTests
     [Fact]
     public void Records_counts_timestamps_and_previews()
     {
-        var tree = new TopicTree(previewBytes: 4);
-        var conn = tree.AddConnection("c");
-        var leaf = tree.GetOrAddTopic(conn, "a/b");
-        var mid = tree.GetParent(leaf);
-        var root = tree.GetRoot(conn);
+        TopicTree tree = new TopicTree(previewBytes: 4);
+        int conn = tree.AddConnection("c");
+        int leaf = tree.GetOrAddTopic(conn, "a/b");
+        int mid = tree.GetParent(leaf);
+        int root = tree.GetRoot(conn);
 
         tree.RecordMessage(leaf, 100, "hello"u8);
         tree.RecordMessage(mid, 200, "x"u8);
@@ -128,9 +128,9 @@ public class TopicTreeTests
     [Fact]
     public void Previews_can_be_disabled()
     {
-        var tree = new TopicTree(previewBytes: 0);
-        var conn = tree.AddConnection("c");
-        var leaf = tree.GetOrAddTopic(conn, "a");
+        TopicTree tree = new TopicTree(previewBytes: 0);
+        int conn = tree.AddConnection("c");
+        int leaf = tree.GetOrAddTopic(conn, "a");
         tree.RecordMessage(leaf, 1, "payload"u8);
         Assert.True(tree.GetPreview(leaf).IsEmpty);
     }
@@ -138,14 +138,14 @@ public class TopicTreeTests
     [Fact]
     public void Drains_changed_nodes_once()
     {
-        var tree = new TopicTree();
-        var conn = tree.AddConnection("c");
-        var leaf = tree.GetOrAddTopic(conn, "a/b");
+        TopicTree tree = new TopicTree();
+        int conn = tree.AddConnection("c");
+        int leaf = tree.GetOrAddTopic(conn, "a/b");
         tree.RecordMessage(leaf, 1, []);
         tree.RecordMessage(leaf, 2, []);
         Assert.Equal(3, tree.PendingChangeCount);
 
-        var changes = new List<int>();
+        List<int> changes = new List<int>();
         tree.DrainChanges(changes);
         Assert.Equal(3, changes.Count);
         Assert.Contains(leaf, changes);
@@ -159,10 +159,10 @@ public class TopicTreeTests
     [Fact]
     public void Caches_subscription_masks_per_version()
     {
-        var tree = new TopicTree();
-        var conn = tree.AddConnection("c");
-        var leaf = tree.GetOrAddTopic(conn, "a");
-        Assert.True(tree.TryGetSubscriptionMask(leaf, 0, out var mask));
+        TopicTree tree = new TopicTree();
+        int conn = tree.AddConnection("c");
+        int leaf = tree.GetOrAddTopic(conn, "a");
+        Assert.True(tree.TryGetSubscriptionMask(leaf, 0, out ulong mask));
         Assert.Equal(0UL, mask);
         Assert.False(tree.TryGetSubscriptionMask(leaf, 5, out _));
         tree.SetSubscriptionMask(leaf, 5, 0b101);
@@ -173,17 +173,17 @@ public class TopicTreeTests
     [Fact]
     public void Recording_on_existing_topics_allocates_nothing()
     {
-        var tree = new TopicTree();
-        var conn = tree.AddConnection("c");
-        var topic = "plant/line1/machine7/temperature";
+        TopicTree tree = new TopicTree();
+        int conn = tree.AddConnection("c");
+        string topic = "plant/line1/machine7/temperature";
         tree.GetOrAddTopic(conn, topic);
-        var payload = new byte[200];
-        var changes = new List<int>(16);
-        var bytes = TestUtil.Allocated(() =>
+        byte[] payload = new byte[200];
+        List<int> changes = new List<int>(16);
+        long bytes = TestUtil.Allocated(() =>
         {
-            for (var i = 0; i < 100; i++)
+            for (int i = 0; i < 100; i++)
             {
-                var id = tree.GetOrAddTopic(conn, topic);
+                int id = tree.GetOrAddTopic(conn, topic);
                 tree.RecordMessage(id, i, payload);
             }
 

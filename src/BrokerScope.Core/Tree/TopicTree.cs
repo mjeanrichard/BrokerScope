@@ -69,24 +69,24 @@ public sealed class TopicTree
     public int GetOrAddTopic(int connectionIndex, string topic)
     {
         ArgumentNullException.ThrowIfNull(topic);
-        var id = Find(connectionIndex, topic);
+        int id = Find(connectionIndex, topic);
         return id != None ? id : AddTopic(connectionIndex, topic);
     }
 
     /// <summary>Finds an existing node by connection and topic path.</summary>
     public int Find(int connectionIndex, ReadOnlySpan<char> topic)
     {
-        var buckets = _buckets;
-        var mask = buckets.Length - 1;
-        for (var i = string.GetHashCode(topic) & mask; ; i = (i + 1) & mask)
+        int[] buckets = _buckets;
+        int mask = buckets.Length - 1;
+        for (int i = string.GetHashCode(topic) & mask; ; i = (i + 1) & mask)
         {
-            var entry = buckets[i];
+            int entry = buckets[i];
             if (entry == 0)
             {
                 return None;
             }
 
-            ref var node = ref _nodes[entry - 1];
+            ref Node node = ref _nodes[entry - 1];
             if (node.Connection == connectionIndex && topic.SequenceEqual(node.Source.AsSpan(0, node.PathLength)))
             {
                 return entry - 1;
@@ -97,7 +97,7 @@ public sealed class TopicTree
     /// <summary>Records a message on a topic node and its ancestors.</summary>
     public void RecordMessage(int nodeId, long timestampTicks, ReadOnlySpan<byte> payload)
     {
-        ref var node = ref _nodes[nodeId];
+        ref Node node = ref _nodes[nodeId];
         if (node.OwnCount == 0)
         {
             TopicCount++;
@@ -112,18 +112,18 @@ public sealed class TopicTree
             if (node.PreviewSlot < 0)
             {
                 node.PreviewSlot = _previewSlots++;
-                _previews.EnsureCapacity(_previewSlots * PreviewBytes);
+                _previews.EnsureCapacity((long)_previewSlots * PreviewBytes);
             }
 
-            var preview = payload[..Math.Min(payload.Length, PreviewBytes)];
+            ReadOnlySpan<byte> preview = payload[..Math.Min(payload.Length, PreviewBytes)];
             preview.CopyTo(GetPreviewSlot(node.PreviewSlot));
             node.PreviewLength = (ushort)preview.Length;
         }
 
-        var id = nodeId;
+        int id = nodeId;
         while (id != None)
         {
-            ref var n = ref _nodes[id];
+            ref Node n = ref _nodes[id];
             n.SubtreeCount++;
             n.SubtreeLastTicks = timestampTicks;
             if (!n.Changed)
@@ -140,7 +140,7 @@ public sealed class TopicTree
     public void DrainChanges(List<int> target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        foreach (var id in CollectionsMarshal.AsSpan(_changed))
+        foreach (int id in CollectionsMarshal.AsSpan(_changed))
         {
             _nodes[id].Changed = false;
         }
@@ -156,20 +156,20 @@ public sealed class TopicTree
     /// <summary>Full topic path of a node (allocates for intermediate nodes).</summary>
     public string GetPath(int id)
     {
-        ref var node = ref _nodes[id];
+        ref Node node = ref _nodes[id];
         return node.PathLength == node.Source.Length ? node.Source : node.Source[..node.PathLength];
     }
 
     public ReadOnlySpan<char> GetPathSpan(int id)
     {
-        ref var node = ref _nodes[id];
+        ref Node node = ref _nodes[id];
         return node.Source.AsSpan(0, node.PathLength);
     }
 
     /// <summary>Last topic level (connection name for roots).</summary>
     public ReadOnlySpan<char> GetName(int id)
     {
-        var path = GetPathSpan(id);
+        ReadOnlySpan<char> path = GetPathSpan(id);
         if (_nodes[id].Parent == None)
         {
             return path;
@@ -201,44 +201,44 @@ public sealed class TopicTree
 
     public ReadOnlySpan<byte> GetPreview(int id)
     {
-        ref var node = ref _nodes[id];
+        ref Node node = ref _nodes[id];
         return node.PreviewSlot < 0 ? [] : GetPreviewSlot(node.PreviewSlot)[..node.PreviewLength];
     }
 
     /// <summary>Cached subscription match mask of a node, valid for <paramref name="version"/>.</summary>
     internal bool TryGetSubscriptionMask(int id, int version, out ulong mask)
     {
-        ref var node = ref _nodes[id];
+        ref Node node = ref _nodes[id];
         mask = node.SubscriptionMask;
         return node.SubscriptionVersion == version;
     }
 
     internal void SetSubscriptionMask(int id, int version, ulong mask)
     {
-        ref var node = ref _nodes[id];
+        ref Node node = ref _nodes[id];
         node.SubscriptionVersion = version;
         node.SubscriptionMask = mask;
     }
 
     // Preview size is a power of two <= chunk size, so a slot never crosses a chunk boundary.
     private Span<byte> GetPreviewSlot(int slot) =>
-        MemoryMarshal.CreateSpan(ref _previews[slot * PreviewBytes], PreviewBytes);
+        MemoryMarshal.CreateSpan(ref _previews[(long)slot * PreviewBytes], PreviewBytes);
 
     private int AddTopic(int connectionIndex, string topic)
     {
         // Find the deepest existing ancestor without allocating, then create the rest.
-        var parent = _roots[connectionIndex];
-        var levelStart = 0;
-        var searchEnd = topic.Length;
+        int parent = _roots[connectionIndex];
+        int levelStart = 0;
+        int searchEnd = topic.Length;
         while (true)
         {
-            var slash = topic.AsSpan(0, searchEnd).LastIndexOf('/');
+            int slash = topic.AsSpan(0, searchEnd).LastIndexOf('/');
             if (slash < 0)
             {
                 break;
             }
 
-            var existing = Find(connectionIndex, topic.AsSpan(0, slash));
+            int existing = Find(connectionIndex, topic.AsSpan(0, slash));
             if (existing != None)
             {
                 parent = existing;
@@ -252,9 +252,9 @@ public sealed class TopicTree
         // New nodes reference prefixes of this topic string: no substrings are allocated.
         while (true)
         {
-            var slash = topic.IndexOf('/', levelStart);
-            var length = slash < 0 ? topic.Length : slash;
-            var id = NewNode(topic, length, parent, connectionIndex);
+            int slash = topic.IndexOf('/', levelStart);
+            int length = slash < 0 ? topic.Length : slash;
+            int id = NewNode(topic, length, parent, connectionIndex);
             Index(id);
             if (slash < 0)
             {
@@ -270,9 +270,9 @@ public sealed class TopicTree
     {
         if ((_indexed + 1) * 2 > _buckets.Length)
         {
-            var old = _buckets;
+            int[] old = _buckets;
             _buckets = new int[old.Length * 2];
-            foreach (var entry in old)
+            foreach (int entry in old)
             {
                 if (entry != 0)
                 {
@@ -287,8 +287,8 @@ public sealed class TopicTree
 
     private void Insert(int id)
     {
-        var mask = _buckets.Length - 1;
-        var i = string.GetHashCode(GetPathSpan(id)) & mask;
+        int mask = _buckets.Length - 1;
+        int i = string.GetHashCode(GetPathSpan(id)) & mask;
         while (_buckets[i] != 0)
         {
             i = (i + 1) & mask;
@@ -299,7 +299,7 @@ public sealed class TopicTree
 
     private int NewNode(string source, int pathLength, int parent, int connection)
     {
-        var id = NodeCount;
+        int id = NodeCount;
         _nodes.EnsureCapacity(id + 1);
         _nodes[id] = new Node
         {
@@ -314,7 +314,7 @@ public sealed class TopicTree
 
         if (parent != None)
         {
-            ref var p = ref _nodes[parent];
+            ref Node p = ref _nodes[parent];
             _nodes[id].NextSibling = p.FirstChild;
             p.FirstChild = id;
             p.ChildCount++;

@@ -4,7 +4,10 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using BrokerScope.Core.Ingest;
+using BrokerScope.Core.Memory;
 using BrokerScope.Core.Messages;
+using BrokerScope.Core.Tree;
+using BrokerScope.Core.Window;
 using MQTTnet;
 using MQTTnet.Formatter;
 using MQTTnet.Protocol;
@@ -20,8 +23,8 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        var factory = new MqttServerFactory();
-        var options = factory.CreateServerOptionsBuilder()
+        MqttServerFactory factory = new MqttServerFactory();
+        MqttServerOptions options = factory.CreateServerOptionsBuilder()
             .WithDefaultEndpoint()
             .WithDefaultEndpointPort(_port)
             .WithEncryptedEndpoint()
@@ -52,9 +55,9 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
     [InlineData(MqttVersion.V311)]
     public async Task Receives_messages_into_the_pipeline(MqttVersion version)
     {
-        using var pipeline = new IngestPipeline();
-        var producer = pipeline.AddConnection("local");
-        await using var connection = new BrokerConnection(producer, new BrokerConnectionOptions
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("local");
+        await using BrokerConnection connection = new BrokerConnection(producer, new BrokerConnectionOptions
         {
             Host = "127.0.0.1",
             Port = _port,
@@ -78,17 +81,17 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
         await WaitForAsync(() => producer.ReceivedCount >= 2);
         pipeline.ProcessAvailable();
 
-        var tree = pipeline.Tree;
-        var a = tree.Find(0, "test/a");
-        var b = tree.Find(0, "test/b");
+        TopicTree tree = pipeline.Tree;
+        int a = tree.Find(0, "test/a");
+        int b = tree.Find(0, "test/b");
         Assert.Equal(1, tree.GetOwnCount(a));
-        Assert.True(pipeline.Window.TryGetLatest(b, out var message));
+        Assert.True(pipeline.Window.TryGetLatest(b, out MessageView message));
         Assert.Equal("two", Encoding.UTF8.GetString(message.Payload));
         Assert.Equal(1, message.Qos);
 
         if (version == MqttVersion.V500)
         {
-            var props = new MessagePropertyReader(message.Properties);
+            MessagePropertyReader props = new MessagePropertyReader(message.Properties);
             Assert.True(props.MoveNext());
             Assert.Equal(MessagePropertyKind.ContentType, props.Kind);
             Assert.True(props.MoveNext());
@@ -107,8 +110,8 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
     [Fact]
     public async Task Connects_with_credentials_and_tls()
     {
-        using var pipeline = new IngestPipeline();
-        await using var connection = new BrokerConnection(pipeline.AddConnection("tls"), new BrokerConnectionOptions
+        using IngestPipeline pipeline = new IngestPipeline();
+        await using BrokerConnection connection = new BrokerConnection(pipeline.AddConnection("tls"), new BrokerConnectionOptions
         {
             Host = "127.0.0.1",
             Port = _tlsPort,
@@ -124,8 +127,8 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
     [Fact]
     public async Task Rejects_untrusted_certificate_unless_allowed()
     {
-        using var pipeline = new IngestPipeline();
-        await using var connection = new BrokerConnection(pipeline.AddConnection("tls"), new BrokerConnectionOptions
+        using IngestPipeline pipeline = new IngestPipeline();
+        await using BrokerConnection connection = new BrokerConnection(pipeline.AddConnection("tls"), new BrokerConnectionOptions
         {
             Host = "127.0.0.1",
             Port = _tlsPort,
@@ -138,8 +141,8 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
     [Fact]
     public async Task Wrong_credentials_fail()
     {
-        using var pipeline = new IngestPipeline();
-        await using var connection = new BrokerConnection(pipeline.AddConnection("x"), new BrokerConnectionOptions
+        using IngestPipeline pipeline = new IngestPipeline();
+        await using BrokerConnection connection = new BrokerConnection(pipeline.AddConnection("x"), new BrokerConnectionOptions
         {
             Host = "127.0.0.1",
             Port = _port,
@@ -152,7 +155,7 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
     [Fact]
     public void Encodes_all_mqtt5_properties()
     {
-        var message = new MqttApplicationMessageBuilder()
+        MqttApplicationMessage message = new MqttApplicationMessageBuilder()
             .WithTopic("t")
             .WithContentType("ct")
             .WithResponseTopic("rt")
@@ -162,11 +165,11 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
             .WithUserProperty("a", "1"u8.ToArray())
             .WithSubscriptionIdentifier(9)
             .Build();
-        var buffer = new BrokerScope.Core.Memory.ReusableBufferWriter();
+        ReusableBufferWriter buffer = new BrokerScope.Core.Memory.ReusableBufferWriter();
         BrokerConnection.EncodeProperties(message, buffer);
 
-        var kinds = new List<MessagePropertyKind>();
-        var reader = new MessagePropertyReader(buffer.WrittenSpan);
+        List<MessagePropertyKind> kinds = new List<MessagePropertyKind>();
+        MessagePropertyReader reader = new MessagePropertyReader(buffer.WrittenSpan);
         while (reader.MoveNext())
         {
             kinds.Add(reader.Kind);
@@ -187,12 +190,12 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
 
     private async Task PublishAsync(params MqttApplicationMessage[] messages)
     {
-        using var client = new MqttClientFactory().CreateMqttClient();
+        using IMqttClient client = new MqttClientFactory().CreateMqttClient();
         await client.ConnectAsync(new MqttClientOptionsBuilder()
             .WithTcpServer("127.0.0.1", _port)
             .WithProtocolVersion(MqttProtocolVersion.V500)
             .Build());
-        foreach (var message in messages)
+        foreach (MqttApplicationMessage message in messages)
         {
             await client.PublishAsync(message);
         }
@@ -202,7 +205,7 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
 
     private static async Task WaitForAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "Timed out.");
@@ -212,16 +215,16 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
 
     private static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        using TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static X509Certificate2 CreateSelfSignedCertificate()
     {
-        using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        using RSA rsa = RSA.Create(2048);
+        CertificateRequest request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using X509Certificate2 cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         return X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pfx), null);
     }
 }

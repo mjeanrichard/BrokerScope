@@ -54,14 +54,14 @@ public sealed class MessageWindow
     public long Add(int topicId, long timestampTicks, byte qos, bool retain, ReadOnlySpan<byte> properties, ReadOnlySpan<byte> payload)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(topicId);
-        var length = properties.Length + payload.Length;
-        var handle = _arena.Allocate(length);
-        var block = _arena.GetSpan(handle, length);
+        int length = properties.Length + payload.Length;
+        PayloadHandle handle = _arena.Allocate(length);
+        Span<byte> block = _arena.GetSpan(handle, length);
         properties.CopyTo(block);
         payload.CopyTo(block[properties.Length..]);
 
-        var index = AllocateSlot();
-        ref var slot = ref _slots[index];
+        int index = AllocateSlot();
+        ref Slot slot = ref _slots[index];
         slot.Handle = handle;
         slot.Timestamp = timestampTicks;
         slot.Sequence = _nextSequence++;
@@ -86,7 +86,7 @@ public sealed class MessageWindow
         _tail = index;
 
         _topics.EnsureCapacity(topicId + 1);
-        ref var topic = ref _topics[topicId];
+        ref TopicState topic = ref _topics[topicId];
         if (topic.Count == 0)
         {
             topic.Head = index;
@@ -139,7 +139,7 @@ public sealed class MessageWindow
     /// <summary>Removes all messages (keeps pooled memory for reuse).</summary>
     public void Clear()
     {
-        var evicted = EvictedCount;
+        long evicted = EvictedCount;
         while (_head != Nil)
         {
             RemoveOldestOfTopic(_slots[_head].TopicId);
@@ -150,8 +150,8 @@ public sealed class MessageWindow
 
     private MessageView CreateView(int index)
     {
-        ref var slot = ref _slots[index];
-        var block = _arena.GetSpan(slot.Handle, slot.PropertiesLength + slot.PayloadLength);
+        ref Slot slot = ref _slots[index];
+        Span<byte> block = _arena.GetSpan(slot.Handle, slot.PropertiesLength + slot.PayloadLength);
         return new MessageView(
             slot.TopicId,
             slot.Sequence,
@@ -166,7 +166,7 @@ public sealed class MessageWindow
     {
         if (_freeSlot != Nil)
         {
-            var index = _freeSlot;
+            int index = _freeSlot;
             _freeSlot = _slots[index].Next;
             return index;
         }
@@ -181,9 +181,9 @@ public sealed class MessageWindow
     /// </summary>
     private void RemoveOldestOfTopic(int topicId)
     {
-        ref var topic = ref _topics[topicId];
-        var index = topic.Head;
-        ref var slot = ref _slots[index];
+        ref TopicState topic = ref _topics[topicId];
+        int index = topic.Head;
+        ref Slot slot = ref _slots[index];
 
         topic.Head = slot.NextInTopic;
         topic.Count--;
@@ -240,7 +240,7 @@ public sealed class MessageWindow
             }
 
             Current = _window.CreateView(_next);
-            ref var slot = ref _window._slots[_next];
+            ref Slot slot = ref _window._slots[_next];
             _next = _perTopic ? slot.NextInTopic : slot.Next;
             return true;
         }

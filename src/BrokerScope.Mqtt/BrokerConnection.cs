@@ -4,6 +4,7 @@ using BrokerScope.Core.Memory;
 using BrokerScope.Core.Messages;
 using MQTTnet;
 using MQTTnet.Formatter;
+using MQTTnet.Packets;
 using MQTTnet.Protocol;
 
 namespace BrokerScope.Mqtt;
@@ -68,7 +69,7 @@ public sealed class BrokerConnection : IAsyncDisposable
 
     public async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
-        var builder = new MqttClientOptionsBuilder()
+        MqttClientOptionsBuilder builder = new MqttClientOptionsBuilder()
             .WithTcpServer(_options.Host, _options.Port)
             .WithProtocolVersion(_options.ProtocolVersion == MqttVersion.V500 ? MqttProtocolVersion.V500 : MqttProtocolVersion.V311)
             .WithKeepAlivePeriod(_options.KeepAlive)
@@ -102,7 +103,7 @@ public sealed class BrokerConnection : IAsyncDisposable
             });
         }
 
-        var result = await _client.ConnectAsync(builder.Build(), cancellationToken).ConfigureAwait(false);
+        MqttClientConnectResult result = await _client.ConnectAsync(builder.Build(), cancellationToken).ConfigureAwait(false);
         if (result.ResultCode != MqttClientConnectResultCode.Success)
         {
             throw new InvalidOperationException($"Connect failed: {result.ResultCode} {result.ReasonString}");
@@ -116,7 +117,7 @@ public sealed class BrokerConnection : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var added = filters.Where(f => !_subscriptions.Contains(f)).Distinct(StringComparer.Ordinal).ToList();
+            List<string> added = filters.Where(f => !_subscriptions.Contains(f)).Distinct(StringComparer.Ordinal).ToList();
             if (added.Count == 0)
             {
                 return;
@@ -124,8 +125,8 @@ public sealed class BrokerConnection : IAsyncDisposable
 
             // Update matching first so no message for a new filter is missed by recordings.
             Producer.Subscriptions = Producer.Subscriptions.With([.. _subscriptions, .. added]);
-            var builder = new MqttClientSubscribeOptionsBuilder();
-            foreach (var filter in added)
+            MqttClientSubscribeOptionsBuilder builder = new MqttClientSubscribeOptionsBuilder();
+            foreach (string? filter in added)
             {
                 builder.WithTopicFilter(filter, MqttQualityOfServiceLevel.ExactlyOnce);
             }
@@ -145,14 +146,14 @@ public sealed class BrokerConnection : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var removed = filters.Where(_subscriptions.Contains).Distinct(StringComparer.Ordinal).ToList();
+            List<string> removed = filters.Where(_subscriptions.Contains).Distinct(StringComparer.Ordinal).ToList();
             if (removed.Count == 0)
             {
                 return;
             }
 
-            var builder = new MqttClientUnsubscribeOptionsBuilder();
-            foreach (var filter in removed)
+            MqttClientUnsubscribeOptionsBuilder builder = new MqttClientUnsubscribeOptionsBuilder();
+            foreach (string? filter in removed)
             {
                 builder.WithTopicFilter(filter);
             }
@@ -184,7 +185,7 @@ public sealed class BrokerConnection : IAsyncDisposable
 
     private Task OnMessageReceived(MqttApplicationMessageReceivedEventArgs e)
     {
-        var message = e.ApplicationMessage;
+        MqttApplicationMessage message = e.ApplicationMessage;
         _properties.Clear();
         EncodeProperties(message, _properties);
         Producer.TryWrite(
@@ -198,7 +199,7 @@ public sealed class BrokerConnection : IAsyncDisposable
 
     internal static void EncodeProperties(MqttApplicationMessage message, ReusableBufferWriter output)
     {
-        var writer = new MessagePropertyWriter(output);
+        MessagePropertyWriter writer = new MessagePropertyWriter(output);
         writer.WriteString(MessagePropertyKind.ContentType, message.ContentType);
         writer.WriteString(MessagePropertyKind.ResponseTopic, message.ResponseTopic);
         if (message.CorrelationData is { Length: > 0 } correlation)
@@ -218,7 +219,7 @@ public sealed class BrokerConnection : IAsyncDisposable
 
         if (message.UserProperties is { Count: > 0 } userProperties)
         {
-            foreach (var property in userProperties)
+            foreach (MqttUserProperty? property in userProperties)
             {
                 writer.WriteUserProperty(property.Name, property.ValueBuffer.Span);
             }
@@ -226,7 +227,7 @@ public sealed class BrokerConnection : IAsyncDisposable
 
         if (message.SubscriptionIdentifiers is { Count: > 0 } ids)
         {
-            foreach (var id in ids)
+            foreach (uint id in ids)
             {
                 writer.WriteUInt32(MessagePropertyKind.SubscriptionIdentifier, id);
             }

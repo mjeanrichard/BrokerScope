@@ -34,8 +34,8 @@ public ref struct MessagePropertyWriter(IBufferWriter<byte> output)
             return;
         }
 
-        var length = Encoding.UTF8.GetByteCount(value);
-        var span = Begin(kind, length);
+        int length = Encoding.UTF8.GetByteCount(value);
+        Span<byte> span = Begin(kind, length);
         Encoding.UTF8.GetBytes(value, span);
         _output.Advance(length);
     }
@@ -62,8 +62,8 @@ public ref struct MessagePropertyWriter(IBufferWriter<byte> output)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(value);
-        var valueLength = Encoding.UTF8.GetByteCount(value);
-        var span = BeginUserProperty(name, valueLength, out var total);
+        int valueLength = Encoding.UTF8.GetByteCount(value);
+        Span<byte> span = BeginUserProperty(name, valueLength, out int total);
         Encoding.UTF8.GetBytes(value, span);
         _output.Advance(total);
     }
@@ -72,7 +72,7 @@ public ref struct MessagePropertyWriter(IBufferWriter<byte> output)
     public void WriteUserProperty(string name, ReadOnlySpan<byte> utf8Value)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var span = BeginUserProperty(name, utf8Value.Length, out var total);
+        Span<byte> span = BeginUserProperty(name, utf8Value.Length, out int total);
         utf8Value.CopyTo(span);
         _output.Advance(total);
     }
@@ -80,18 +80,18 @@ public ref struct MessagePropertyWriter(IBufferWriter<byte> output)
     /// <summary>Writes header and name; returns the span for the value bytes.</summary>
     private readonly Span<byte> BeginUserProperty(string name, int valueLength, out int total)
     {
-        var nameLength = Encoding.UTF8.GetByteCount(name);
+        int nameLength = Encoding.UTF8.GetByteCount(name);
         total = VarIntSize(nameLength) + nameLength + valueLength;
-        var span = Begin(MessagePropertyKind.UserProperty, total);
-        var pos = WriteVarInt(span, nameLength);
+        Span<byte> span = Begin(MessagePropertyKind.UserProperty, total);
+        int pos = WriteVarInt(span, nameLength);
         pos += Encoding.UTF8.GetBytes(name, span[pos..]);
         return span.Slice(pos, valueLength);
     }
 
     private readonly Span<byte> Begin(MessagePropertyKind kind, int length)
     {
-        var header = 1 + VarIntSize(length);
-        var span = _output.GetSpan(header + length);
+        int header = 1 + VarIntSize(length);
+        Span<byte> span = _output.GetSpan(header + length);
         span[0] = (byte)kind;
         WriteVarInt(span[1..], length);
         _output.Advance(header);
@@ -100,7 +100,7 @@ public ref struct MessagePropertyWriter(IBufferWriter<byte> output)
 
     internal static int VarIntSize(int value)
     {
-        var size = 1;
+        int size = 1;
         while ((uint)value >= 0x80)
         {
             value = (int)((uint)value >> 7);
@@ -112,8 +112,8 @@ public ref struct MessagePropertyWriter(IBufferWriter<byte> output)
 
     private static int WriteVarInt(Span<byte> span, int value)
     {
-        var pos = 0;
-        var v = (uint)value;
+        int pos = 0;
+        uint v = (uint)value;
         while (v >= 0x80)
         {
             span[pos++] = (byte)(v | 0x80);
@@ -150,14 +150,14 @@ public ref struct MessagePropertyReader(ReadOnlySpan<byte> blob)
         }
 
         Kind = (MessagePropertyKind)_blob[_pos++];
-        var length = ReadVarInt(_blob, ref _pos);
-        var value = _blob.Slice(_pos, length);
+        int length = ReadVarInt(_blob, ref _pos);
+        ReadOnlySpan<byte> value = _blob.Slice(_pos, length);
         _pos += length;
 
         if (Kind == MessagePropertyKind.UserProperty)
         {
-            var p = 0;
-            var nameLength = ReadVarInt(value, ref p);
+            int p = 0;
+            int nameLength = ReadVarInt(value, ref p);
             Name = value.Slice(p, nameLength);
             Value = value[(p + nameLength)..];
         }
@@ -172,8 +172,8 @@ public ref struct MessagePropertyReader(ReadOnlySpan<byte> blob)
 
     private static int ReadVarInt(ReadOnlySpan<byte> span, ref int pos)
     {
-        var result = 0;
-        var shift = 0;
+        int result = 0;
+        int shift = 0;
         byte b;
         do
         {

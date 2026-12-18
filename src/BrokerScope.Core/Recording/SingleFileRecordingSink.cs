@@ -17,11 +17,11 @@ public sealed class SingleFileRecordingSink : RecordingSink
     public SingleFileRecordingSink(string filePath, RecordingOptions? options = null, int connectionIndex = -1)
         : base(options ?? new RecordingOptions { MaxFileBytes = 0 }, filePath, connectionIndex)
     {
-        var fullPath = Path.GetFullPath(filePath);
-        var directory = Path.GetDirectoryName(fullPath)!;
-        var name = Path.GetFileName(fullPath);
-        var stem = Path.GetFileNameWithoutExtension(fullPath);
-        var extension = Path.GetExtension(fullPath);
+        string fullPath = Path.GetFullPath(filePath);
+        string directory = Path.GetDirectoryName(fullPath)!;
+        string name = Path.GetFileName(fullPath);
+        string stem = Path.GetFileNameWithoutExtension(fullPath);
+        string extension = Path.GetExtension(fullPath);
         if (!Options.RollsOver && File.Exists(fullPath))
         {
             throw new IOException($"Recording file already exists: {fullPath}");
@@ -38,7 +38,7 @@ public sealed class SingleFileRecordingSink : RecordingSink
 
     protected override long WriteCore(in RecordedMessage message)
     {
-        var line = _formatter.Format(in message, includeSubscriptions: true);
+        ReadOnlySpan<byte> line = _formatter.Format(in message, includeSubscriptions: true);
         _files.Append(line, message.TimestampTicks, message.TopicId, message.Topic);
         return line.Length;
     }

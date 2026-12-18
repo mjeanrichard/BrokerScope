@@ -53,7 +53,7 @@ internal sealed class JsonlFormatter : IDisposable
     {
         _buffer.Clear();
         _writer.Reset(_buffer);
-        var w = _writer;
+        Utf8JsonWriter w = _writer;
 
         w.WriteStartObject();
         w.WriteString(Timestamp, new DateTime(message.TimestampTicks, DateTimeKind.Utc));
@@ -72,11 +72,11 @@ internal sealed class JsonlFormatter : IDisposable
         if (includeSubscriptions && message.SubscriptionMask != 0)
         {
             w.WriteStartArray(Subs);
-            var mask = message.SubscriptionMask;
-            var slots = message.Subscriptions.Slots;
+            ulong mask = message.SubscriptionMask;
+            IReadOnlyList<string?> slots = message.Subscriptions.Slots;
             while (mask != 0)
             {
-                var slot = System.Numerics.BitOperations.TrailingZeroCount(mask);
+                int slot = System.Numerics.BitOperations.TrailingZeroCount(mask);
                 w.WriteStringValue(slots[slot]);
                 mask &= mask - 1;
             }
@@ -118,9 +118,9 @@ internal sealed class JsonlFormatter : IDisposable
     private static void WriteProperties(Utf8JsonWriter w, ReadOnlySpan<byte> blob)
     {
         w.WriteStartObject();
-        var hasUser = false;
-        var hasSubIds = false;
-        var reader = new MessagePropertyReader(blob);
+        bool hasUser = false;
+        bool hasSubIds = false;
+        MessagePropertyReader reader = new MessagePropertyReader(blob);
         while (reader.MoveNext())
         {
             switch (reader.Kind)

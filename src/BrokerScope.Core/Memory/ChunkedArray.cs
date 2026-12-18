@@ -15,12 +15,13 @@ internal sealed class ChunkedArray<T>
     private int _chunkCount;
 
     /// <summary>Number of elements that can be addressed without growing.</summary>
-    public int Capacity => _chunkCount << ChunkShift;
+    public long Capacity => (long)_chunkCount << ChunkShift;
 
-    public ref T this[int index] => ref _chunks[index >> ChunkShift][index & ChunkMask];
+    /// <summary>Indexed by <see langword="long"/> so byte arrays may exceed 2 GB.</summary>
+    public ref T this[long index] => ref _chunks[index >> ChunkShift][index & ChunkMask];
 
     /// <summary>Makes sure indices <c>[0, count)</c> are addressable.</summary>
-    public void EnsureCapacity(int count)
+    public void EnsureCapacity(long count)
     {
         while (Capacity < count)
         {
@@ -34,5 +35,5 @@ internal sealed class ChunkedArray<T>
     }
 
     /// <summary>Approximate bytes held by the chunks (element storage only).</summary>
-    public long GetAllocatedBytes(int elementSize) => (long)Capacity * elementSize;
+    public long GetAllocatedBytes(int elementSize) => Capacity * elementSize;
 }

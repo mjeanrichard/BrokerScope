@@ -80,7 +80,7 @@ public sealed class IngestPipeline : IDisposable
                 index = Tree.AddConnection(name);
             }
 
-            var producer = new IngestProducer(this, index, name, _options);
+            IngestProducer producer = new IngestProducer(this, index, name, _options);
             _producers = [.. _producers, producer];
             return producer;
         }
@@ -103,6 +103,7 @@ public sealed class IngestPipeline : IDisposable
     /// Stops accepting messages, processes everything already queued, completes
     /// all sinks and stops the consumer thread.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Called on the consumer thread (from a sink) or while holding <see cref="SyncRoot"/>; both would deadlock.</exception>
     public void Stop()
     {
         if (_stopRequested)
@@ -110,8 +111,13 @@ public sealed class IngestPipeline : IDisposable
             return;
         }
 
+        if (Thread.CurrentThread == _thread || SyncRoot.IsHeldByCurrentThread)
+        {
+            throw new InvalidOperationException("Stop must not be called from a sink or while holding SyncRoot.");
+        }
+
         _accepting = false;
-        foreach (var producer in _producers)
+        foreach (IngestProducer producer in _producers)
         {
             producer.WakeProducer();
         }
@@ -158,7 +164,7 @@ public sealed class IngestPipeline : IDisposable
     public Task RemoveSinkAsync(IRecordingSink sink)
     {
         ArgumentNullException.ThrowIfNull(sink);
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_configLock)
         {
             if (Array.IndexOf(_sinks, sink) < 0)
@@ -191,7 +197,7 @@ public sealed class IngestPipeline : IDisposable
             throw new InvalidOperationException("Consumer thread is running.");
         }
 
-        var total = 0;
+        int total = 0;
         int processed;
         do
         {
@@ -238,13 +244,13 @@ public sealed class IngestPipeline : IDisposable
         }
 
         _accepting = false;
-        foreach (var producer in Volatile.Read(ref _producers))
+        foreach (IngestProducer? producer in Volatile.Read(ref _producers))
         {
             producer.WakeProducer();
         }
 
         ApplyRemovals();
-        foreach (var sink in sinks)
+        foreach (IRecordingSink sink in sinks)
         {
             TryComplete(sink);
         }
@@ -252,7 +258,7 @@ public sealed class IngestPipeline : IDisposable
 
     private void RunLoop()
     {
-        var spin = default(SpinWait);
+        SpinWait spin = default(SpinWait);
         while (true)
         {
             ApplyRemovals();
@@ -297,7 +303,7 @@ public sealed class IngestPipeline : IDisposable
 
     private bool AnyAvailable()
     {
-        foreach (var producer in Volatile.Read(ref _producers))
+        foreach (IngestProducer? producer in Volatile.Read(ref _producers))
         {
             if (producer.Available > 0)
             {
@@ -310,7 +316,7 @@ public sealed class IngestPipeline : IDisposable
 
     private void ApplyRemovals()
     {
-        while (_removals.TryDequeue(out var removal))
+        while (_removals.TryDequeue(out (IRecordingSink Sink, TaskCompletionSource Done) removal))
         {
             try
             {
@@ -333,10 +339,14 @@ public sealed class IngestPipeline : IDisposable
             _sinks = [];
         }
 
-        foreach (var sink in sinks)
+        foreach (IRecordingSink sink in sinks)
         {
             TryComplete(sink);
         }
+
+        // A RemoveSinkAsync that took the sink out of _sinks before the lock above
+        // queued it; complete it here so its task does not hang.
+        ApplyRemovals();
     }
 
     /// <summary>Completes a sink; a failure must not keep other sinks from completing.</summary>
@@ -372,8 +382,8 @@ public sealed class IngestPipeline : IDisposable
 
     private int ProcessAllProducers()
     {
-        var total = 0;
-        foreach (var producer in Volatile.Read(ref _producers))
+        int total = 0;
+        foreach (IngestProducer? producer in Volatile.Read(ref _producers))
         {
             total += ProcessBatch(producer);
         }
@@ -383,20 +393,20 @@ public sealed class IngestPipeline : IDisposable
 
     private int ProcessBatch(IngestProducer producer)
     {
-        var count = Math.Min(producer.Available, _batchNodes.Length);
+        int count = Math.Min(producer.Available, _batchNodes.Length);
         if (count == 0)
         {
             return 0;
         }
 
         OnBatchForTesting?.Invoke();
-        var connection = producer.ConnectionIndex;
-        var subscriptions = producer.Subscriptions;
-        var nodes = _batchNodes;
-        var masks = _batchMasks;
+        int connection = producer.ConnectionIndex;
+        SubscriptionSet subscriptions = producer.Subscriptions;
+        int[] nodes = _batchNodes;
+        ulong[] masks = _batchMasks;
 
         // Classification for recording runs on worker threads while the tree is updated.
-        var sinks = Volatile.Read(ref _sinks);
+        IRecordingSink[] sinks = Volatile.Read(ref _sinks);
         if (sinks.Length > 0)
         {
             _classifier.Begin(producer, count, _batchKinds);
@@ -404,12 +414,12 @@ public sealed class IngestPipeline : IDisposable
 
         lock (SyncRoot)
         {
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                ref var entry = ref producer.GetEntry(i);
-                var properties = producer.GetBytes(entry.Offset, entry.PropertiesLength);
-                var payload = producer.GetBytes(entry.Offset + entry.PropertiesLength, entry.PayloadLength);
-                var node = Tree.GetOrAddTopic(connection, entry.Topic);
+                ref IngestProducer.Entry entry = ref producer.GetEntry(i);
+                ReadOnlySpan<byte> properties = producer.GetBytes(entry.Offset, entry.PropertiesLength);
+                ReadOnlySpan<byte> payload = producer.GetBytes(entry.Offset + entry.PropertiesLength, entry.PayloadLength);
+                int node = Tree.GetOrAddTopic(connection, entry.Topic);
                 Tree.RecordMessage(node, entry.Timestamp, payload);
                 Window.Add(node, entry.Timestamp, entry.Qos, entry.Retain, properties, payload);
                 nodes[i] = node;
@@ -419,12 +429,12 @@ public sealed class IngestPipeline : IDisposable
 
         if (sinks.Length > 0)
         {
-            var kinds = _batchKinds;
+            PayloadKind[] kinds = _batchKinds;
             _classifier.End();
-            for (var i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
             {
-                ref var entry = ref producer.GetEntry(i);
-                var message = new RecordedMessage(
+                ref IngestProducer.Entry entry = ref producer.GetEntry(i);
+                RecordedMessage message = new RecordedMessage(
                     connection,
                     producer.Name,
                     entry.Topic,
@@ -437,7 +447,7 @@ public sealed class IngestPipeline : IDisposable
                     masks[i],
                     subscriptions,
                     kinds[i]);
-                foreach (var sink in sinks)
+                foreach (IRecordingSink? sink in sinks)
                 {
                     try
                     {
@@ -450,7 +460,7 @@ public sealed class IngestPipeline : IDisposable
                 }
             }
 
-            foreach (var sink in sinks)
+            foreach (IRecordingSink? sink in sinks)
             {
                 try
                 {
@@ -470,7 +480,7 @@ public sealed class IngestPipeline : IDisposable
 
     private ulong GetSubscriptionMask(int node, string topic, SubscriptionSet subscriptions)
     {
-        if (Tree.TryGetSubscriptionMask(node, subscriptions.Version, out var mask))
+        if (Tree.TryGetSubscriptionMask(node, subscriptions.Version, out ulong mask))
         {
             return mask;
         }

@@ -34,8 +34,8 @@ public sealed class SubscriptionSet
     public SubscriptionSet With(IEnumerable<string> filters)
     {
         ArgumentNullException.ThrowIfNull(filters);
-        var wanted = new List<string>();
-        foreach (var filter in filters)
+        List<string> wanted = new List<string>();
+        foreach (string filter in filters)
         {
             if (!TopicFilter.IsValid(filter))
             {
@@ -53,11 +53,11 @@ public sealed class SubscriptionSet
             throw new ArgumentException($"At most {MaxSubscriptions} subscriptions are supported.", nameof(filters));
         }
 
-        var slots = new string?[MaxSubscriptions];
-        var used = 0;
-        for (var i = 0; i < _slots.Length; i++)
+        string?[] slots = new string?[MaxSubscriptions];
+        int used = 0;
+        for (int i = 0; i < _slots.Length; i++)
         {
-            var existing = _slots[i];
+            string? existing = _slots[i];
             if (existing is not null && wanted.Remove(existing))
             {
                 slots[i] = existing;
@@ -65,8 +65,8 @@ public sealed class SubscriptionSet
             }
         }
 
-        var next = 0;
-        foreach (var filter in wanted)
+        int next = 0;
+        foreach (string filter in wanted)
         {
             while (slots[next] is not null)
             {
@@ -85,10 +85,10 @@ public sealed class SubscriptionSet
     public ulong Match(ReadOnlySpan<char> topic)
     {
         ulong mask = 0;
-        var slots = _slots;
-        for (var i = 0; i < slots.Length; i++)
+        string?[] slots = _slots;
+        for (int i = 0; i < slots.Length; i++)
         {
-            var filter = slots[i];
+            string? filter = slots[i];
             if (filter is not null && TopicFilter.Matches(TopicFilter.GetMatchPart(filter), topic))
             {
                 mask |= 1UL << i;

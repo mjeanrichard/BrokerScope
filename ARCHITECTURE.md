@@ -37,7 +37,8 @@ recordings/<start>_<connection>/
 - `tools/BrokerScope.LoadGen` – publishes generated traffic (`--help`); `docker/compose.yml` – Mosquitto on 1883 (EMQX on 1884 with `--profile emqx`).
 - `tests/*` – xUnit; Core has a 100% line/branch coverage gate (`dotnet test /p:CollectCoverage=true`).
 - `bench/BrokerScope.Benchmarks` – BenchmarkDotNet + throughput/footprint/receive tools; results in BENCHMARKS.md.
-- `.github/workflows` – `ci.yml`: build + test (with coverage gate) on PRs and pushes to master. `release.yml` (manual, version input): build, test, publish portable single-file `win-x64` exe as artifact; optionally tag `v<version>` and create a GitHub release (master only). Dependabot (weekly, NuGet + Actions, grouped); `dependabot-automerge.yml` squash-merges its PRs once the required `build-test` check passes.
+- `.github/workflows` – `ci.yml`: build + test (with coverage gate) on PRs and pushes to master. `release.yml` (manual; version input or, if empty, next version from conventional commits since the last `v*` tag via git-cliff, `cliff.toml`; same tool writes the release notes): build, test, publish portable single-file `win-x64` exe as artifact; optionally tag `v<version>` and create a GitHub release (master only). Dependabot (weekly, NuGet + Actions, grouped); `dependabot-automerge.yml` squash-merges its PRs once the required `build-test` check passes.
+- Commits: conventional commits (`feat` minor, `fix`/`perf`/`refactor`/`docs`/`chore(deps)` patch, `!` breaking; versions `major.minor.patch`).
 
 ## Components
 - **BrokerConnection** (Mqtt) – connect/subscribe, `Disconnected` event; copies each message (topic, QoS, retain, MQTT 5 properties blob, payload) into its connection's producer. Plain TCP uses a read-buffered stream (MQTTnet's tiny reads otherwise cap throughput).

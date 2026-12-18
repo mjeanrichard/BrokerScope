@@ -220,6 +220,6 @@ UI -> UI : insert new rows sorted, update row text,\nmessage list, status bar
 - Desktop UI (not a web app); high performance is the priority, cross-platform is a secondary plus.
 - MQTT 3.1.1 and 5, selectable per connection; show MQTT 5 properties.
 - Security: username/password, TLS (allow self-signed with warning), client certificates, WebSocket (ws/wss).
-- Subscriptions are global, not part of a connection: applied to every connection. Saved subscription presets later.
+- Subscriptions are global, not part of a connection: applied to every connection. Each can be disabled without deleting it; only enabled ones count toward the 64 limit. Saved subscription presets later.
 - UI uses one broker connection at a time; storage and ingest are designed for multiple (messages tagged with connection).
 - Saved connection profiles; passwords encrypted via OS secure storage.

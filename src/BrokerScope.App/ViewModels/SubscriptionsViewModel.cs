@@ -6,7 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace BrokerScope.App.ViewModels;
 
-/// <summary>Topic filters; applied immediately while connected.</summary>
+/// <summary>Topic filters; enabled ones are subscribed, changes apply immediately while connected.</summary>
 public sealed partial class SubscriptionsViewModel : ObservableObject
 {
     private readonly Session _session;
@@ -22,31 +22,84 @@ public sealed partial class SubscriptionsViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(settings);
         _session = session;
-        foreach (string filter in settings.Filters.Distinct(StringComparer.Ordinal).Where(f => TopicFilter.IsValid(f)).Take(SubscriptionSet.MaxSubscriptions))
+        HashSet<string> disabled = new(settings.DisabledFilters, StringComparer.Ordinal);
+        int enabledCount = 0;
+        foreach (string filter in settings.Filters.Distinct(StringComparer.Ordinal).Where(f => TopicFilter.IsValid(f)))
         {
-            Filters.Add(filter);
+            bool enabled = !disabled.Contains(filter) && enabledCount < SubscriptionSet.MaxSubscriptions;
+            enabledCount += enabled ? 1 : 0;
+            Filters.Add(new SubscriptionItem(filter, enabled, OnEnabledChanged));
         }
 
-        Filters.CollectionChanged += (_, _) =>
-        {
-            OnPropertyChanged(nameof(CountText));
-            OnPropertyChanged(nameof(IsEmpty));
-        };
+        Filters.CollectionChanged += (_, _) => OnCountsChanged();
     }
 
-    public ObservableCollection<string> Filters { get; } = [];
+    public ObservableCollection<SubscriptionItem> Filters { get; } = [];
 
-    public string CountText => $"{Filters.Count} of {SubscriptionSet.MaxSubscriptions}";
+    /// <summary>Filters to subscribe on connect.</summary>
+    public IEnumerable<string> EnabledFilters => Filters.Where(f => f.IsEnabled).Select(f => f.Filter);
 
-    public bool IsEmpty => Filters.Count == 0;
+    public string CountText => $"{EnabledCount} of {SubscriptionSet.MaxSubscriptions} active";
+
+    /// <summary>True when nothing is subscribed.</summary>
+    public bool IsEmpty => EnabledCount == 0;
+
+    public bool HasFilters => Filters.Count > 0;
+
+    private int EnabledCount => Filters.Count(f => f.IsEnabled);
 
     public void SaveTo(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         settings.Filters.Clear();
-        foreach (string filter in Filters)
+        settings.DisabledFilters.Clear();
+        foreach (SubscriptionItem item in Filters)
         {
-            settings.Filters.Add(filter);
+            settings.Filters.Add(item.Filter);
+            if (!item.IsEnabled)
+            {
+                settings.DisabledFilters.Add(item.Filter);
+            }
+        }
+    }
+
+    private void OnCountsChanged()
+    {
+        OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(HasFilters));
+    }
+
+    private async void OnEnabledChanged(SubscriptionItem item, bool enabled)
+    {
+        Error = "";
+        try
+        {
+            if (enabled && EnabledCount > SubscriptionSet.MaxSubscriptions)
+            {
+                item.SetEnabledSilently(false);
+                Error = $"At most {SubscriptionSet.MaxSubscriptions} active subscriptions.";
+                return;
+            }
+
+            OnCountsChanged();
+            if (_session.Connection is { IsConnected: true } connection)
+            {
+                if (enabled)
+                {
+                    await connection.SubscribeAsync([item.Filter]);
+                }
+                else
+                {
+                    await connection.UnsubscribeAsync([item.Filter]);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            item.SetEnabledSilently(!enabled);
+            OnCountsChanged();
+            Error = ex.Message;
         }
     }
 
@@ -63,15 +116,16 @@ public sealed partial class SubscriptionsViewModel : ObservableObject
             return;
         }
 
-        if (Filters.Contains(filter))
+        if (Filters.FirstOrDefault(f => f.Filter == filter) is { } existing)
         {
             NewFilter = "";
+            existing.IsEnabled = true;
             return;
         }
 
-        if (Filters.Count >= SubscriptionSet.MaxSubscriptions)
+        if (EnabledCount >= SubscriptionSet.MaxSubscriptions)
         {
-            Error = $"At most {SubscriptionSet.MaxSubscriptions} subscriptions.";
+            Error = $"At most {SubscriptionSet.MaxSubscriptions} active subscriptions.";
             return;
         }
 
@@ -82,7 +136,7 @@ public sealed partial class SubscriptionsViewModel : ObservableObject
                 await connection.SubscribeAsync([filter]);
             }
 
-            Filters.Add(filter);
+            Filters.Add(new SubscriptionItem(filter, isEnabled: true, OnEnabledChanged));
             NewFilter = "";
         }
         catch (Exception ex)
@@ -92,17 +146,17 @@ public sealed partial class SubscriptionsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task RemoveAsync(string filter)
+    private async Task RemoveAsync(SubscriptionItem item)
     {
         Error = "";
         try
         {
-            if (_session.Connection is { IsConnected: true } connection)
+            if (item.IsEnabled && _session.Connection is { IsConnected: true } connection)
             {
-                await connection.UnsubscribeAsync([filter]);
+                await connection.UnsubscribeAsync([item.Filter]);
             }
 
-            Filters.Remove(filter);
+            Filters.Remove(item);
         }
         catch (Exception ex)
         {

@@ -27,6 +27,23 @@ public class MessageWindowTests
     }
 
     [Fact]
+    public void Enumerates_all_messages_newest_first()
+    {
+        MessageWindow window = new MessageWindow();
+        Assert.False(window.GetAllMessagesNewestFirst().MoveNext());
+        window.Add(1, 0, 0, false, [], "a"u8);
+        window.Add(2, 0, 0, false, [], "b"u8);
+        window.Add(1, 0, 0, false, [], "c"u8);
+        List<long> sequences = new List<long>();
+        foreach (MessageView m in window.GetAllMessagesNewestFirst())
+        {
+            sequences.Add(m.Sequence);
+        }
+
+        Assert.Equal(new long[] { 2, 1, 0 }, sequences);
+    }
+
+    [Fact]
     public void Validates_arguments()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new MessageWindow(0));

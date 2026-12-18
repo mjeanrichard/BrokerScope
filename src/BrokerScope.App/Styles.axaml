@@ -186,6 +186,9 @@
 
   <!-- Tree expander chevron -->
   <Style Selector="Path.chevron">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="StrokeThickness" Value="1.6" />
     <Setter Property="RenderTransform" Value="rotate(0deg)" />
   </Style>
   <Style Selector="Path.chevron.expanded">

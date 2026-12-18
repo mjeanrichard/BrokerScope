@@ -118,10 +118,13 @@ public sealed class MessageWindow
 
     /// <summary>Messages of one topic, oldest first.</summary>
     public TopicEnumerator GetTopicMessages(int topicId) =>
-        new(this, GetTopicCount(topicId) == 0 ? Nil : _topics[topicId].Head, perTopic: true);
+        new(this, GetTopicCount(topicId) == 0 ? Nil : _topics[topicId].Head, Order.TopicOldestFirst);
 
     /// <summary>All messages in arrival order, oldest first.</summary>
-    public TopicEnumerator GetAllMessages() => new(this, _head, perTopic: false);
+    public TopicEnumerator GetAllMessages() => new(this, _head, Order.OldestFirst);
+
+    /// <summary>All messages, newest first (stop early to read only recent ones).</summary>
+    public TopicEnumerator GetAllMessagesNewestFirst() => new(this, _tail, Order.NewestFirst);
 
     /// <summary>Newest message of a topic, if still in the window.</summary>
     public bool TryGetLatest(int topicId, out MessageView message)
@@ -217,14 +220,14 @@ public sealed class MessageWindow
     public ref struct TopicEnumerator
     {
         private readonly MessageWindow _window;
-        private readonly bool _perTopic;
+        private readonly Order _order;
         private int _next;
 
-        internal TopicEnumerator(MessageWindow window, int start, bool perTopic)
+        internal TopicEnumerator(MessageWindow window, int start, Order order)
         {
             _window = window;
             _next = start;
-            _perTopic = perTopic;
+            _order = order;
             Current = default;
         }
 
@@ -241,9 +244,21 @@ public sealed class MessageWindow
 
             Current = _window.CreateView(_next);
             ref Slot slot = ref _window._slots[_next];
-            _next = _perTopic ? slot.NextInTopic : slot.Next;
+            _next = _order switch
+            {
+                Order.TopicOldestFirst => slot.NextInTopic,
+                Order.OldestFirst => slot.Next,
+                _ => slot.Prev,
+            };
             return true;
         }
+    }
+
+    internal enum Order
+    {
+        TopicOldestFirst,
+        OldestFirst,
+        NewestFirst,
     }
 
     private struct Slot

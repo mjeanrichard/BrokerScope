@@ -22,7 +22,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         Subscriptions = new SubscriptionsViewModel(_session, _settings);
-        Connection = new ConnectionViewModel(_session, _settings, () => [.. Subscriptions.Filters]);
+        Connection = new ConnectionViewModel(_session, _settings, () => [.. Subscriptions.EnabledFilters]);
         Recording = new RecordingViewModel(_session, _settings);
         Tree = new TopicTreeViewModel(_session.Pipeline);
         Details = new DetailsViewModel(_session.Pipeline);

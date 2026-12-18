@@ -13,7 +13,11 @@ public sealed class AppSettings
 
     public Guid? LastConnectionId { get; set; }
 
+    /// <summary>All saved topic filters, in display order.</summary>
     public IList<string> Filters { get; init; } = ["#"];
+
+    /// <summary>Saved filters that are not subscribed.</summary>
+    public IList<string> DisabledFilters { get; init; } = [];
 
     public RecordingLayout RecordingLayout { get; set; } = RecordingLayout.SingleFile;
 

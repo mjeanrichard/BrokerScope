@@ -91,7 +91,7 @@
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="{Binding Indent}" Spacing="4" ClipToBounds="True">
                       <Panel Width="20" Height="20" VerticalAlignment="Center">
                         <Button Classes="ghost" Padding="0" Width="20" Height="20" Command="{Binding ToggleCommand}" IsVisible="{Binding CanExpand}">
-                          <Path Classes="icon small chevron" Classes.expanded="{Binding ShowExpanded}" Data="{StaticResource IconChevron}" />
+                          <Path Classes="icon chevron" Classes.expanded="{Binding ShowExpanded}" Data="{StaticResource IconChevron}" />
                         </Button>
                       </Panel>
                       <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
@@ -131,6 +131,9 @@
                   <Border Classes="chip" IsVisible="{Binding ShownMessage.Retain, FallbackValue=False}"><TextBlock Text="Retained" /></Border>
                   <Border Classes="chip"><TextBlock Text="{Binding SizeText}" /></Border>
                   <Border Classes="chip"><TextBlock Text="{Binding KindText}" /></Border>
+                  <Border Classes="chip" IsVisible="{Binding ShownMessage.TopicLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
+                    <TextBlock Text="{Binding ShownMessage.TopicLabel, FallbackValue=''}" FontFamily="{StaticResource Mono}" />
+                  </Border>
                 </WrapPanel>
                 <TextBlock Classes="muted" Text="No messages on this topic in memory." IsVisible="{Binding !HasMessage}" />
               </StackPanel>
@@ -144,18 +147,27 @@
               </Border>
 
               <!-- Message list -->
-              <Grid Grid.Row="2" ColumnDefinitions="96,56,*" Margin="24,16,24,6">
-                <TextBlock Grid.Column="0" Classes="caption" Text="TIME" />
-                <TextBlock Grid.Column="1" Classes="caption" Text="QOS" />
-                <TextBlock Grid.Column="2" Classes="caption" Text="PAYLOAD" />
-              </Grid>
+              <StackPanel Grid.Row="2" Margin="24,10,24,6" Spacing="4">
+                <CheckBox IsChecked="{Binding IncludeDescendants}" Content="Include subtopics" HorizontalAlignment="Right"
+                          ToolTip.Tip="Also list messages of all topics below this one" />
+                <Grid ColumnDefinitions="96,56,*">
+                  <TextBlock Grid.Column="0" Classes="caption" Text="TIME" />
+                  <TextBlock Grid.Column="1" Classes="caption" Text="QOS" />
+                  <TextBlock Grid.Column="2" Classes="caption" Text="PAYLOAD" />
+                </Grid>
+              </StackPanel>
               <ListBox Grid.Row="3" Classes="rows" Margin="0,0,0,8" ItemsSource="{Binding Messages}" SelectedItem="{Binding SelectedMessage}">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:MessageItem">
                     <Grid ColumnDefinitions="96,56,*">
                       <TextBlock Grid.Column="0" Text="{Binding TimeText}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="1" Text="{Binding Flags}" Classes="faint" FontSize="12" VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding Preview}" Classes="mono" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <DockPanel Grid.Column="2">
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding TopicLabel}" Classes="mono muted" FontSize="12" MaxWidth="200" Margin="0,0,10,0"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   IsVisible="{Binding TopicLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <TextBlock Text="{Binding Preview}" Classes="mono" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      </DockPanel>
                     </Grid>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -300,7 +312,7 @@
           <StackPanel Spacing="4">
             <TextBlock Classes="title" Text="Subscriptions" />
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Topic filters used for every connection. Changes apply immediately while connected." />
+                       Text="Topic filters used for every connection. Only enabled filters are subscribed; changes apply immediately while connected." />
           </StackPanel>
 
           <Border Classes="card">
@@ -324,18 +336,21 @@
                 <TextBlock Classes="caption" Text="ACTIVE FILTERS" />
                 <TextBlock Classes="faint" FontSize="12" Text="{Binding CountText}" HorizontalAlignment="Right" />
               </DockPanel>
-              <TextBlock Classes="muted" Text="No subscriptions: nothing will be received." IsVisible="{Binding IsEmpty}" />
+              <TextBlock Classes="muted" Text="No active subscriptions: nothing will be received." IsVisible="{Binding IsEmpty}" />
               <ItemsControl ItemsSource="{Binding Filters}" Name="FilterList">
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="x:String">
-                    <Border Classes="code" Margin="0,3" Padding="12,4,4,4">
+                  <DataTemplate x:DataType="vm:SubscriptionItem">
+                    <Border Classes="code" Margin="0,3" Padding="8,0,4,0">
                       <DockPanel>
                         <Button DockPanel.Dock="Right" Classes="ghost" ToolTip.Tip="Remove"
                                 Command="{Binding #FilterList.((vm:SubscriptionsViewModel)DataContext).RemoveCommand}"
                                 CommandParameter="{Binding}">
                           <Path Classes="icon small" Data="{StaticResource IconX}" />
                         </Button>
-                        <TextBlock Text="{Binding}" Classes="mono" VerticalAlignment="Center" />
+                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsEnabled}" MinWidth="0" Margin="0,0,4,0"
+                                  ToolTip.Tip="Enable or disable this subscription" />
+                        <TextBlock Text="{Binding Filter}" Classes="mono" VerticalAlignment="Center"
+                                   Classes.faint="{Binding !IsEnabled}" />
                       </DockPanel>
                     </Border>
                   </DataTemplate>

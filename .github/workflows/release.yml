@@ -24,7 +24,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       TAG: v${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Validate
         shell: bash
@@ -44,7 +44,7 @@ jobs:
             fi
           fi
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.x
 
@@ -63,7 +63,7 @@ jobs:
           mkdir dist
           cp publish/BrokerScope.App.exe "dist/BrokerScope-$VERSION-win-x64.exe"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: BrokerScope-${{ inputs.version }}-win-x64
           path: dist/

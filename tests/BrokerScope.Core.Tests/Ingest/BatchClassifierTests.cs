@@ -38,6 +38,28 @@ public class BatchClassifierTests
     }
 
     [Fact]
+    public void Worker_exceptions_are_rethrown_by_end_and_the_classifier_stays_usable()
+    {
+        using var pipeline = new IngestPipeline(new IngestPipelineOptions { ClassifierThreads = 0 });
+        var producer = pipeline.AddConnection("c");
+        for (var i = 0; i < 1000; i++)
+        {
+            producer.TryWrite("t", 0, false, [], "x"u8);
+        }
+
+        using var classifier = new BatchClassifier(2);
+        var output = new PayloadKind[1000];
+        classifier.Begin(null!, 1000, output); // every thread fails on the missing producer
+        var error = Assert.Throws<InvalidOperationException>(classifier.End);
+        Assert.IsType<NullReferenceException>(error.InnerException);
+
+        output.AsSpan().Fill(PayloadKind.Binary);
+        classifier.Begin(producer, 1000, output);
+        classifier.End();
+        Assert.All(output, k => Assert.Equal(PayloadKind.Text, k));
+    }
+
+    [Fact]
     public void Negative_option_is_rejected() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new IngestPipeline(new IngestPipelineOptions { ClassifierThreads = -1 }));
 }

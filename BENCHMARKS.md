@@ -8,10 +8,10 @@ In-process producer → pipeline (tree + window) → optional recording to SSD. 
 
 | Scenario | msg/s | written MB/s | alloc B/msg | GCs |
 |---|---:|---:|---:|---|
-| tree + window only | ~1,000,000 | – | 0 | 0 |
-| single-file recording, classify inline | ~130,000–180,000 | ~140–200 | 0 | 0 |
-| single-file recording (5 classifier threads) | ~390,000 | ~440 | 0 | 0 |
-| per-subscription recording | ~375,000 | ~470 | 0.4 (sidecars) | 0 |
+| tree + window only | ~1,000,000–1,500,000 | – | 0 | 0 |
+| single-file recording, classify inline | ~130,000–300,000 | ~140–330 | 0 | 0 |
+| single-file recording (5 classifier threads) | ~370,000–390,000 | ~410–440 | 0 | 0 |
+| per-subscription recording | ~370,000 | ~460 | 0.4 (sidecars) | 0 |
 
 ## Receive path (`receive 3000000`)
 Raw TCP server streaming pre-encoded MQTT 3.1.1 QoS 0 PUBLISH packets → MQTTnet client → BrokerConnection → pipeline.
@@ -49,6 +49,6 @@ Allocations are MQTTnet's (message object, topic string, payload copy); our code
 
 ## Known limits / next steps
 - JSON validation (Utf8JsonReader) dominates recording CPU; parallelized, not reduced.
-- Payload arena slabs are 1 MiB LOH arrays: growing to the window cap triggers gen2 GCs once. Native memory would remove this.
+- Payload arena slabs are 1 MiB LOH arrays shared by all size classes; empty slabs beyond 4 are released. Growing to the window cap triggers gen2 GCs once; native memory would remove this.
 - MQTTnet allocates ~3.3 KB/message; a custom PUBLISH reader could make the receive path allocation-free.
 - Server GC (DATAS) gives ~25% more receive throughput; consider for the app.

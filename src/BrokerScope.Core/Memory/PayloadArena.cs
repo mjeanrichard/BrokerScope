@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 
 namespace BrokerScope.Core.Memory;
@@ -5,8 +6,12 @@ namespace BrokerScope.Core.Memory;
 /// <summary>
 /// Slab allocator for message payloads. Blocks come in size classes
 /// (four classes per power of two, so at most 25% internal waste) carved out of
-/// 1 MiB slabs. Freed blocks are reused by later allocations of the same class,
-/// so steady-state operation allocates nothing. Blocks larger than
+/// 1 MiB slabs. A slab serves one class while it holds blocks; each slab keeps
+/// its own free list (stored inside the freed blocks). A slab whose last block
+/// is freed returns to a shared pool usable by any class; empty slabs beyond
+/// <see cref="MaxRetainedEmptySlabs"/> are released to the GC, so reserved
+/// memory follows allocated memory when payload sizes shift. Steady-state
+/// operation allocates nothing. Blocks larger than
 /// <see cref="MaxPooledBlockSize"/> get a dedicated array.
 /// Not thread-safe.
 /// </summary>
@@ -16,20 +21,19 @@ internal sealed class PayloadArena
     public const int MaxPooledBlockSize = 64 * 1024;
     internal const int SlabSize = 1024 * 1024;
     internal const int ClassCount = 49;
+    internal const int MaxRetainedEmptySlabs = 4;
     private const int LargeClass = 255;
+    private const int Nil = -1;
 
-    private readonly List<byte[]> _slabs = [];
-    private readonly ClassState[] _classes = new ClassState[ClassCount];
+    private readonly int[] _partialHead = new int[ClassCount];
+    private readonly Stack<int> _emptySlabs = new();
+    private readonly Stack<int> _unusedSlabIndices = new();
     private readonly List<byte[]?> _large = [];
     private readonly Stack<int> _freeLarge = new();
+    private Slab[] _slabs = new Slab[16];
+    private int _slabCount;
 
-    public PayloadArena()
-    {
-        for (var i = 0; i < _classes.Length; i++)
-        {
-            _classes[i].CurrentSlab = -1;
-        }
-    }
+    public PayloadArena() => Array.Fill(_partialHead, Nil);
 
     /// <summary>Bytes handed out (block sizes, not requested lengths).</summary>
     public long AllocatedBytes { get; private set; }
@@ -72,33 +76,42 @@ internal sealed class PayloadArena
         }
 
         var cls = GetClassIndex(length);
-        ref var state = ref _classes[cls];
         var size = GetClassSize(cls);
         AllocatedBytes += size;
 
-        if (state.FreeCount > 0)
+        var index = _partialHead[cls];
+        if (index == Nil)
         {
-            var handle = state.Free![--state.FreeCount];
-            return new PayloadHandle(cls, handle.Slab, handle.Offset);
+            index = AcquireSlab();
+            AddPartial(cls, index);
         }
 
-        if (state.CurrentSlab < 0 || state.NextOffset + size > SlabSize)
+        ref var slab = ref _slabs[index];
+        int offset;
+        if (slab.FreeHead != Nil)
         {
-            state.CurrentSlab = _slabs.Count;
-            _slabs.Add(new byte[SlabSize]);
-            ReservedBytes += SlabSize;
-            state.NextOffset = 0;
+            offset = slab.FreeHead;
+            slab.FreeHead = BinaryPrimitives.ReadInt32LittleEndian(slab.Data.AsSpan(offset));
+        }
+        else
+        {
+            offset = slab.Bump;
+            slab.Bump += size;
         }
 
-        var offset = state.NextOffset;
-        state.NextOffset += size;
-        return new PayloadHandle(cls, state.CurrentSlab, offset);
+        slab.Live++;
+        if (slab.FreeHead == Nil && slab.Bump + size > SlabSize)
+        {
+            RemovePartial(cls, index);
+        }
+
+        return new PayloadHandle(cls, index, offset);
     }
 
     public Span<byte> GetSpan(PayloadHandle handle, int length) =>
         handle.Class == LargeClass
             ? _large[handle.Slab].AsSpan(0, length)
-            : _slabs[handle.Slab].AsSpan(handle.Offset, length);
+            : _slabs[handle.Slab].Data.AsSpan(handle.Offset, length);
 
     public void Free(PayloadHandle handle)
     {
@@ -112,15 +125,94 @@ internal sealed class PayloadArena
             return;
         }
 
-        ref var state = ref _classes[handle.Class];
         AllocatedBytes -= GetClassSize(handle.Class);
-        state.Free ??= new PayloadHandle[16];
-        if (state.FreeCount == state.Free.Length)
+        ref var slab = ref _slabs[handle.Slab];
+        if (--slab.Live == 0)
         {
-            Array.Resize(ref state.Free, state.Free.Length * 2);
+            // Its first freed block put the slab in the partial list.
+            RemovePartial(handle.Class, handle.Slab);
+            ReleaseSlab(handle.Slab);
+            return;
         }
 
-        state.Free[state.FreeCount++] = handle;
+        BinaryPrimitives.WriteInt32LittleEndian(slab.Data.AsSpan(handle.Offset), slab.FreeHead);
+        slab.FreeHead = handle.Offset;
+        if (!slab.InPartial)
+        {
+            AddPartial(handle.Class, handle.Slab);
+        }
+    }
+
+    private int AcquireSlab()
+    {
+        if (!_emptySlabs.TryPop(out var index))
+        {
+            if (!_unusedSlabIndices.TryPop(out index))
+            {
+                index = _slabCount++;
+                if (index == _slabs.Length)
+                {
+                    Array.Resize(ref _slabs, _slabs.Length * 2);
+                }
+            }
+
+            _slabs[index].Data = new byte[SlabSize];
+            ReservedBytes += SlabSize;
+        }
+
+        ref var slab = ref _slabs[index];
+        slab.Live = 0;
+        slab.FreeHead = Nil;
+        slab.Bump = 0;
+        return index;
+    }
+
+    private void ReleaseSlab(int index)
+    {
+        if (_emptySlabs.Count < MaxRetainedEmptySlabs)
+        {
+            _emptySlabs.Push(index);
+            return;
+        }
+
+        _slabs[index].Data = null;
+        ReservedBytes -= SlabSize;
+        _unusedSlabIndices.Push(index);
+    }
+
+    private void AddPartial(int cls, int index)
+    {
+        ref var slab = ref _slabs[index];
+        var head = _partialHead[cls];
+        slab.Prev = Nil;
+        slab.Next = head;
+        slab.InPartial = true;
+        if (head != Nil)
+        {
+            _slabs[head].Prev = index;
+        }
+
+        _partialHead[cls] = index;
+    }
+
+    private void RemovePartial(int cls, int index)
+    {
+        ref var slab = ref _slabs[index];
+        if (slab.Prev != Nil)
+        {
+            _slabs[slab.Prev].Next = slab.Next;
+        }
+        else
+        {
+            _partialHead[cls] = slab.Next;
+        }
+
+        if (slab.Next != Nil)
+        {
+            _slabs[slab.Next].Prev = slab.Prev;
+        }
+
+        slab.InPartial = false;
     }
 
     private PayloadHandle AllocateLarge(int length)
@@ -141,12 +233,15 @@ internal sealed class PayloadArena
         return new PayloadHandle(LargeClass, index, 0);
     }
 
-    private struct ClassState
+    private struct Slab
     {
-        public PayloadHandle[]? Free;
-        public int FreeCount;
-        public int CurrentSlab;
-        public int NextOffset;
+        public byte[]? Data;
+        public int Live;
+        public int FreeHead;
+        public int Bump;
+        public int Prev;
+        public int Next;
+        public bool InPartial;
     }
 }
 

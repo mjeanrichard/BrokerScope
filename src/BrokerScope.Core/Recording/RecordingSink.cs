@@ -2,8 +2,8 @@ namespace BrokerScope.Core.Recording;
 
 /// <summary>
 /// Common behavior of file recordings: optional connection filter, free disk
-/// space checks, and turning I/O errors into <see cref="RecordingStatus.Faulted"/>
-/// instead of exceptions on the pipeline thread.
+/// space checks, and turning errors (I/O or any other) into
+/// <see cref="RecordingStatus.Faulted"/> instead of exceptions on the pipeline thread.
 /// </summary>
 public abstract class RecordingSink : IRecordingSink, IDisposable
 {
@@ -28,7 +28,7 @@ public abstract class RecordingSink : IRecordingSink, IDisposable
 
     public RecordingStatus Status => _status;
 
-    /// <summary>The I/O error that stopped the recording, if any.</summary>
+    /// <summary>The error that stopped the recording, if any.</summary>
     public Exception? Error { get; private set; }
 
     public long MessagesWritten => Volatile.Read(ref _messagesWritten);
@@ -68,7 +68,7 @@ public abstract class RecordingSink : IRecordingSink, IDisposable
                 Volatile.Write(ref _messagesWritten, _messagesWritten + 1);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             Stop(RecordingStatus.Faulted, ex);
         }
@@ -85,7 +85,7 @@ public abstract class RecordingSink : IRecordingSink, IDisposable
         {
             FlushCore();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             Stop(RecordingStatus.Faulted, ex);
         }
@@ -121,7 +121,7 @@ public abstract class RecordingSink : IRecordingSink, IDisposable
         {
             CloseCore();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             Error ??= ex;
             status = RecordingStatus.Faulted;

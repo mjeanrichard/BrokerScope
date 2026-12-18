@@ -17,14 +17,14 @@ Two layouts, chosen when starting a recording; same JSONL line format, same pipe
 - No automatic deletion; recording stops safely with a warning below a configurable free-disk-space threshold.
 - Design so recordings can later be replayed into the tree and republished to a broker (not implemented yet).
 
-**Single file** (low volume): every message once, in time order, to one user-chosen `.jsonl`; each line lists matched subscriptions; optional rollover; no sidecar.
+**Single file** (low volume): every message once, in time order, to one user-chosen `.jsonl` (must not exist; with rollover existing numbered files are skipped); each line lists matched subscriptions; optional rollover; no sidecar.
 
 **Per subscription** (high volume):
 ```
 recordings/<start>_<connection>/
   <subscription>/   000001.jsonl, 000001.meta.json, 000002.jsonl, ...
 ```
-- One folder per subscription (name = sanitized topic filter; original filter stored in folder).
+- One folder per subscription (name = sanitized topic filter, unique ignoring case via `~2` suffix; original filter stored in folder).
 - Message matching multiple subscriptions is written to every matching stream (matched client-side).
 - Rollover to a new file at configurable size / message count.
 - Sidecar `.meta.json` per file: time range, message count, topics (used to skip files when filtering).
@@ -39,10 +39,10 @@ recordings/<start>_<connection>/
 ## Components
 - **BrokerConnection** (Mqtt) – connect/subscribe; copies each message (topic, QoS, retain, MQTT 5 properties blob, payload) into its connection's producer. Plain TCP uses a read-buffered stream (MQTTnet's tiny reads otherwise cap throughput).
 - **IngestProducer** – per connection, single-producer/single-consumer ring (entry ring + byte ring), no allocations; backpressure Block (default) or Drop.
-- **IngestPipeline** – one consumer thread, batches per connection: under `SyncRoot` updates tree + window; payload classification runs in parallel on worker threads (for recording); then calls recording sinks outside the lock.
+- **IngestPipeline** – one consumer thread, batches per connection: under `SyncRoot` updates tree + window; payload classification runs in parallel on worker threads (for recording); then calls recording sinks outside the lock. A throwing sink is detached; any other error stops the pipeline (`Error`) and completes all sinks.
 - **TopicTree** – struct-of-arrays nodes; paths are prefixes of received topic strings (no extra strings); open-addressing index; per node own/subtree counts, timestamps, preview (only for nodes with messages), cached subscription mask; change queue for the UI.
-- **MessageWindow** – per-topic limit + global memory cap; slots in linked lists (global arrival order + per topic), payloads in a size-class slab arena.
-- **Recording sinks** – `SingleFileRecordingSink`, `PerSubscriptionRecordingSink`; shared JSONL formatter (`enc`: json raw / utf8 / base64), rollover, sidecars, disk-space stop, I/O errors → Faulted status. `RecordingReader` reads files back (for replay later).
+- **MessageWindow** – per-topic limit + global memory cap; slots in linked lists (global arrival order + per topic), payloads in a size-class slab arena (slabs shared between classes, empty slabs released beyond a small pool, so reserved memory follows the cap).
+- **Recording sinks** – `SingleFileRecordingSink`, `PerSubscriptionRecordingSink`; shared JSONL formatter (`enc`: json raw / utf8 / base64), rollover, sidecars, disk-space stop, any error → Faulted status. `RecordingReader` reads files back (for replay later).
 - **UI** – tree, message details, controls (not started). Reads tree/window under `SyncRoot`, drains tree changes a few times per second.
 - Hot paths allocate nothing in steady state (verified by tests and benchmarks). The only per-message allocations are MQTTnet's.
 

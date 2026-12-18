@@ -58,6 +58,115 @@ public class PayloadArenaTests
     }
 
     [Fact]
+    public void Empty_slabs_are_shared_between_classes()
+    {
+        var arena = new PayloadArena();
+        var handles = new List<PayloadHandle>();
+        for (var i = 0; i < 48; i++)
+        {
+            handles.Add(arena.Allocate(PayloadArena.MaxPooledBlockSize)); // 3 slabs
+        }
+
+        handles.ForEach(arena.Free);
+        for (var i = 0; i < 3 * 1024; i++)
+        {
+            arena.Allocate(1000); // 1 KiB class: 1024 per slab, reuses the 3 empty slabs
+        }
+
+        Assert.Equal(3L * PayloadArena.SlabSize, arena.ReservedBytes);
+    }
+
+    [Fact]
+    public void Empty_slabs_beyond_retention_are_released_and_indices_reused()
+    {
+        var arena = new PayloadArena();
+        var slabs = PayloadArena.MaxRetainedEmptySlabs + 2;
+        var handles = new List<PayloadHandle>();
+        for (var i = 0; i < slabs * 16; i++)
+        {
+            handles.Add(arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        }
+
+        handles.ForEach(arena.Free);
+        Assert.Equal(0, arena.AllocatedBytes);
+        Assert.Equal((long)PayloadArena.MaxRetainedEmptySlabs * PayloadArena.SlabSize, arena.ReservedBytes);
+
+        handles.Clear();
+        for (var i = 0; i < slabs * 16; i++)
+        {
+            handles.Add(arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        }
+
+        Assert.Equal((long)slabs * PayloadArena.SlabSize, arena.ReservedBytes);
+        Assert.All(handles, h => Assert.InRange(h.Slab, 0, slabs - 1));
+    }
+
+    [Fact]
+    public void Holes_in_full_and_partial_slabs_are_reused()
+    {
+        var arena = new PayloadArena();
+        var handles = new List<PayloadHandle>();
+        for (var i = 0; i < 18; i++)
+        {
+            handles.Add(arena.Allocate(PayloadArena.MaxPooledBlockSize)); // slab 0 full, slab 1 has 2
+        }
+
+        arena.Free(handles[3]);  // full slab 0 becomes partial again, at the list head
+        arena.Free(handles[5]);
+        arena.Free(handles[17]); // slab 1 stays partial
+        Assert.Equal(handles[5], arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        Assert.Equal(handles[3], arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        Assert.Equal(handles[17], arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        Assert.Equal(2L * PayloadArena.SlabSize, arena.ReservedBytes);
+
+        for (var i = 16; i < 18; i++)
+        {
+            arena.Free(handles[i]); // slab 1 empties while slab 0 (full) is not in the list
+        }
+
+        arena.Free(handles[0]);
+        Assert.Equal(handles[0], arena.Allocate(PayloadArena.MaxPooledBlockSize));
+    }
+
+    [Fact]
+    public void Emptying_a_slab_in_the_middle_of_the_partial_list_unlinks_it()
+    {
+        var arena = new PayloadArena();
+        var handles = new List<PayloadHandle>();
+        for (var i = 0; i < 48; i++)
+        {
+            handles.Add(arena.Allocate(PayloadArena.MaxPooledBlockSize)); // slabs 0, 1, 2 full
+        }
+
+        arena.Free(handles[0]);  // list: 0
+        arena.Free(handles[16]); // list: 1, 0
+        arena.Free(handles[32]); // list: 2, 1, 0
+        for (var i = 17; i < 32; i++)
+        {
+            arena.Free(handles[i]); // slab 1 empties: unlinked between 2 and 0
+        }
+
+        Assert.Equal(handles[32], arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        Assert.Equal(handles[0], arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        Assert.Equal(1, arena.Allocate(PayloadArena.MaxPooledBlockSize).Slab); // from the empty pool
+    }
+
+    [Fact]
+    public void Slab_table_grows()
+    {
+        var arena = new PayloadArena();
+        var handles = new List<PayloadHandle>();
+        for (var i = 0; i < 40 * 16; i++)
+        {
+            handles.Add(arena.Allocate(PayloadArena.MaxPooledBlockSize));
+        }
+
+        Assert.Equal(40L * PayloadArena.SlabSize, arena.ReservedBytes);
+        arena.GetSpan(handles[^1], 10).Fill(7);
+        Assert.Equal(39, handles[^1].Slab);
+    }
+
+    [Fact]
     public void Free_list_grows_and_new_slabs_are_added()
     {
         var arena = new PayloadArena();

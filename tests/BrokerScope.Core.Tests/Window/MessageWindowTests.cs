@@ -35,6 +35,25 @@ public class MessageWindowTests
     }
 
     [Fact]
+    public void Reserved_memory_stays_near_the_cap_when_payload_sizes_shift()
+    {
+        const long cap = 8L * 1024 * 1024;
+        var window = new MessageWindow(perTopicLimit: 1_000_000, memoryCapBytes: cap);
+        var topic = 0;
+        foreach (var size in new[] { 200, 1000, 3000, 9000, 30_000, 500 })
+        {
+            var payload = new byte[size];
+            for (var i = 0; i < 4 * cap / size; i++)
+            {
+                window.Add(topic++ % 1000, i, 0, false, [], payload);
+            }
+
+            Assert.True(window.UsedBytes <= cap);
+            Assert.InRange(window.ReservedPayloadBytes, 0, cap + (8L * 1024 * 1024)); // cap + retained/partial slabs
+        }
+    }
+
+    [Fact]
     public void Stores_messages_with_metadata()
     {
         var window = new MessageWindow();

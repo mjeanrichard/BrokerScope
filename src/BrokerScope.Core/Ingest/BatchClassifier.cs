@@ -5,7 +5,8 @@ namespace BrokerScope.Core.Ingest;
 /// <summary>
 /// Classifies the payloads of a batch (UTF-8 / JSON validation is the most
 /// expensive per-message step of recording) on a fixed set of worker threads.
-/// The calling thread participates. No allocations per batch.
+/// The calling thread participates. No allocations per batch. An exception
+/// on a worker is reported by <see cref="End"/> (as inner exception).
 /// </summary>
 internal sealed class BatchClassifier : IDisposable
 {
@@ -22,6 +23,7 @@ internal sealed class BatchClassifier : IDisposable
     private int _nextChunk;
     private int _active;
     private bool _parallel;
+    private Exception? _error;
     private volatile bool _disposed;
 
     public BatchClassifier(int workerThreads)
@@ -62,6 +64,14 @@ internal sealed class BatchClassifier : IDisposable
         {
             Work();
             _done.Wait();
+            var error = _error;
+            if (error is not null)
+            {
+                _error = null;
+                _producer = null;
+                _output = null;
+                throw new InvalidOperationException("Payload classification failed.", error);
+            }
         }
         else
         {
@@ -119,27 +129,36 @@ internal sealed class BatchClassifier : IDisposable
 
     private void Work()
     {
-        var producer = _producer!;
-        var output = _output!;
-        var count = _count;
-        while (true)
+        try
         {
-            var start = (Interlocked.Increment(ref _nextChunk) - 1) * ChunkSize;
-            if (start >= count)
+            var producer = _producer!;
+            var output = _output!;
+            var count = _count;
+            while (true)
             {
-                break;
-            }
+                var start = (Interlocked.Increment(ref _nextChunk) - 1) * ChunkSize;
+                if (start >= count)
+                {
+                    break;
+                }
 
-            var end = Math.Min(start + ChunkSize, count);
-            for (var i = start; i < end; i++)
-            {
-                output[i] = ClassifyEntry(producer, i);
+                var end = Math.Min(start + ChunkSize, count);
+                for (var i = start; i < end; i++)
+                {
+                    output[i] = ClassifyEntry(producer, i);
+                }
             }
         }
-
-        if (Interlocked.Decrement(ref _active) == 0)
+        catch (Exception ex)
         {
-            _done.Set();
+            Interlocked.CompareExchange(ref _error, ex, null);
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref _active) == 0)
+            {
+                _done.Set();
+            }
         }
     }
 }

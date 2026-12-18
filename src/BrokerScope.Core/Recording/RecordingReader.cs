@@ -36,6 +36,9 @@ public sealed record RecordingFileInfo(string File, DateTime First, DateTime Las
 /// <summary>Reads recordings written by the recording sinks.</summary>
 public static class RecordingReader
 {
+    /// <summary>Embedded JSON payloads sit one level below the line object.</summary>
+    private static readonly JsonReaderOptions s_lineOptions = new() { MaxDepth = PayloadClassifier.MaxJsonDepth + 1 };
+
     /// <summary>Reads all messages of a JSONL file in order.</summary>
     public static IEnumerable<RecordingEntry> ReadFile(string path)
     {
@@ -86,7 +89,7 @@ public static class RecordingReader
     /// <summary>Parses one JSONL line.</summary>
     public static RecordingEntry ParseLine(ReadOnlySpan<byte> line)
     {
-        var reader = new Utf8JsonReader(line);
+        var reader = new Utf8JsonReader(line, s_lineOptions);
         Expect(ref reader, JsonTokenType.StartObject);
         DateTime timestamp = default;
         string connection = string.Empty, topic = string.Empty, encoding = "utf8";

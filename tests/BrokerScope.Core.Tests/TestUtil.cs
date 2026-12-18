@@ -61,12 +61,23 @@ internal static class TestUtil
             subscriptions ?? SubscriptionSet.Empty,
             PayloadClassifier.Classify(payload));
 
-    /// <summary>Bytes allocated on this thread while running <paramref name="action"/>.</summary>
+    /// <summary>
+    /// Bytes allocated on this thread while running <paramref name="action"/>:
+    /// minimum of three runs after a warm-up. Steady-state allocations show up in
+    /// every run, one-off ones (e.g. a runtime buffer pool refilled after a GC
+    /// trimmed it) do not.
+    /// </summary>
     public static long Allocated(Action action)
     {
         action(); // warm-up
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        action();
-        return GC.GetAllocatedBytesForCurrentThread() - before;
+        var min = long.MaxValue;
+        for (var run = 0; run < 3; run++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            action();
+            min = Math.Min(min, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
+        return min;
     }
 }

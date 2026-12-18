@@ -12,6 +12,9 @@ namespace BrokerScope.Core.Ingest;
 /// window and recording sinks. One dedicated thread consumes all queues in
 /// batches. Tree and window are updated under <see cref="SyncRoot"/> (hold it
 /// briefly to read them from the UI); recording happens outside the lock.
+/// A sink that throws is detached and completed. Any other error stops the
+/// pipeline: it stops accepting messages, completes all sinks and reports the
+/// exception in <see cref="Error"/>.
 /// </summary>
 public sealed class IngestPipeline : IDisposable
 {
@@ -29,6 +32,7 @@ public sealed class IngestPipeline : IDisposable
     private int _consumerSleeping;
     private volatile bool _stopRequested;
     private volatile bool _accepting = true;
+    private volatile bool _faulted;
     private long _processedCount;
 
     public IngestPipeline(IngestPipelineOptions? options = null)
@@ -52,11 +56,17 @@ public sealed class IngestPipeline : IDisposable
 
     public TimeProvider TimeProvider => _options.TimeProvider;
 
-    public bool IsRunning => _thread is not null && !_stopRequested;
+    public bool IsRunning => _thread is not null && !_stopRequested && !_faulted;
+
+    /// <summary>The error that stopped the consumer thread, if any.</summary>
+    public Exception? Error { get; private set; }
 
     public long ProcessedCount => Volatile.Read(ref _processedCount);
 
     internal bool IsAccepting => _accepting;
+
+    /// <summary>Test hook invoked once per batch on the consumer thread.</summary>
+    internal Action? OnBatchForTesting { get; set; }
 
     /// <summary>Registers a connection and returns its queue writer.</summary>
     public IngestProducer AddConnection(string name)
@@ -131,13 +141,19 @@ public sealed class IngestPipeline : IDisposable
         lock (_configLock)
         {
             ObjectDisposedException.ThrowIf(_stopRequested, this);
+            if (_faulted)
+            {
+                throw new InvalidOperationException("Pipeline stopped after an error.", Error);
+            }
+
             _sinks = [.. _sinks, sink];
         }
     }
 
     /// <summary>
     /// Detaches a sink and completes it on the pipeline thread after the current
-    /// batch. The task finishes once <see cref="IRecordingSink.Complete"/> returned.
+    /// batch. The task finishes once <see cref="IRecordingSink.Complete"/> returned
+    /// and fails with its exception if it threw.
     /// </summary>
     public Task RemoveSinkAsync(IRecordingSink sink)
     {
@@ -197,6 +213,44 @@ public sealed class IngestPipeline : IDisposable
     }
 
     private void Run()
+    {
+        try
+        {
+            RunLoop();
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+        }
+    }
+
+    private void Fail(Exception error)
+    {
+        Error = error;
+        IRecordingSink[] sinks;
+        lock (_configLock)
+        {
+            // Detach all sinks at once: AddSink now throws and RemoveSinkAsync
+            // finds nothing to remove, so no removal is queued after this.
+            _faulted = true;
+            sinks = _sinks;
+            _sinks = [];
+        }
+
+        _accepting = false;
+        foreach (var producer in Volatile.Read(ref _producers))
+        {
+            producer.WakeProducer();
+        }
+
+        ApplyRemovals();
+        foreach (var sink in sinks)
+        {
+            TryComplete(sink);
+        }
+    }
+
+    private void RunLoop()
     {
         var spin = default(SpinWait);
         while (true)
@@ -258,8 +312,15 @@ public sealed class IngestPipeline : IDisposable
     {
         while (_removals.TryDequeue(out var removal))
         {
-            removal.Sink.Complete();
-            removal.Done.SetResult();
+            try
+            {
+                removal.Sink.Complete();
+                removal.Done.SetResult();
+            }
+            catch (Exception ex)
+            {
+                removal.Done.SetException(ex);
+            }
         }
     }
 
@@ -274,8 +335,39 @@ public sealed class IngestPipeline : IDisposable
 
         foreach (var sink in sinks)
         {
+            TryComplete(sink);
+        }
+    }
+
+    /// <summary>Completes a sink; a failure must not keep other sinks from completing.</summary>
+    private static void TryComplete(IRecordingSink sink)
+    {
+        try
+        {
             sink.Complete();
         }
+        catch (Exception)
+        {
+            // The sink failed while closing; it is detached either way.
+        }
+    }
+
+    /// <summary>Detaches a sink that threw and returns the current sinks.</summary>
+    private IRecordingSink[] DetachFailedSink(IRecordingSink sink)
+    {
+        bool attached;
+        lock (_configLock)
+        {
+            attached = Array.IndexOf(_sinks, sink) >= 0;
+            _sinks = [.. _sinks.Where(s => s != sink)];
+        }
+
+        if (attached)
+        {
+            TryComplete(sink); // otherwise a pending removal completes it
+        }
+
+        return Volatile.Read(ref _sinks);
     }
 
     private int ProcessAllProducers()
@@ -297,6 +389,7 @@ public sealed class IngestPipeline : IDisposable
             return 0;
         }
 
+        OnBatchForTesting?.Invoke();
         var connection = producer.ConnectionIndex;
         var subscriptions = producer.Subscriptions;
         var nodes = _batchNodes;
@@ -346,13 +439,27 @@ public sealed class IngestPipeline : IDisposable
                     kinds[i]);
                 foreach (var sink in sinks)
                 {
-                    sink.Write(in message);
+                    try
+                    {
+                        sink.Write(in message);
+                    }
+                    catch (Exception)
+                    {
+                        sinks = DetachFailedSink(sink); // used from the next message on
+                    }
                 }
             }
 
             foreach (var sink in sinks)
             {
-                sink.EndBatch();
+                try
+                {
+                    sink.EndBatch();
+                }
+                catch (Exception)
+                {
+                    DetachFailedSink(sink);
+                }
             }
         }
 

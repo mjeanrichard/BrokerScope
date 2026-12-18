@@ -10,7 +10,7 @@ namespace BrokerScope.Core.Tests.Recording;
 public class RecordingFileSetTests
 {
     private static RecordingFileSet Create(string dir, RecordingOptions options, bool sidecars = true) =>
-        new(dir, i => $"{i:D6}.jsonl", sidecars, options);
+        new(dir, i => $"{i:D6}.jsonl", sidecars, skipExisting: true, options);
 
     [Fact]
     public void Rolls_over_by_size_and_writes_sidecars()
@@ -149,6 +149,27 @@ public class RecordingSinkTests
         Assert.Null(ok.Error);
     }
 
+    private sealed class BuggySink()
+        : RecordingSink(new RecordingOptions { FreeSpaceProbe = _ => long.MaxValue }, ".", -1)
+    {
+        protected override long WriteCore(in RecordedMessage message) => throw new InvalidOperationException("bug");
+
+        protected override void FlushCore()
+        {
+        }
+
+        protected override void CloseCore() => throw new InvalidOperationException("close bug");
+    }
+
+    [Fact]
+    public void Any_exception_faults_the_recording()
+    {
+        var sink = new BuggySink();
+        sink.Write(TestUtil.Message("t", []));
+        Assert.Equal(RecordingStatus.Faulted, sink.Status);
+        Assert.Equal("bug", sink.Error!.Message);
+    }
+
     [Fact]
     public void Validates_arguments()
     {
@@ -239,6 +260,36 @@ public class SingleFileRecordingSinkTests
     }
 
     [Fact]
+    public void Existing_file_is_refused_without_rollover()
+    {
+        using var tmp = new TempDir();
+        var path = tmp.Combine("r.jsonl");
+        File.WriteAllText(path, "keep");
+        Assert.Throws<IOException>(() => new SingleFileRecordingSink(path));
+        Assert.Equal("keep", File.ReadAllText(path));
+
+        var options = new RecordingOptions { MaxFileBytes = 0, FreeSpaceProbe = _ => long.MaxValue };
+        var later = tmp.Combine("later.jsonl");
+        using var sink = new SingleFileRecordingSink(later, options);
+        File.WriteAllText(later, "created after the sink");
+        sink.Write(TestUtil.Message("t", [])); // must fault, not loop
+        Assert.Equal(RecordingStatus.Faulted, sink.Status);
+        Assert.IsType<IOException>(sink.Error);
+        Assert.Equal("created after the sink", File.ReadAllText(later));
+    }
+
+    [Fact]
+    public void Existing_files_are_skipped_with_rollover()
+    {
+        using var tmp = new TempDir();
+        File.WriteAllText(tmp.Combine("r.000001.jsonl"), "keep");
+        var options = new RecordingOptions { MaxFileMessages = 10, FreeSpaceProbe = _ => long.MaxValue };
+        using var sink = new SingleFileRecordingSink(tmp.Combine("r.jsonl"), options);
+        sink.Write(TestUtil.Message("t", []));
+        Assert.EndsWith("r.000002.jsonl", sink.CurrentPath, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Default_options_do_not_roll_over()
     {
         using var tmp = new TempDir();
@@ -279,6 +330,54 @@ public class PerSubscriptionRecordingSinkTests
         var meta = RecordingReader.ReadSidecar(Path.Combine(all, "000001.meta.json"));
         Assert.Equal(2, meta.Count);
         Assert.Equal(["plant/l1/temp", "plant/l1/state"], meta.Topics);
+    }
+
+    [Fact]
+    public void Filters_differing_only_by_case_get_separate_folders()
+    {
+        using var tmp = new TempDir();
+        var subs = SubscriptionSet.Empty.With(["Plant/#", "plant/#"]);
+        var options = new RecordingOptions { FreeSpaceProbe = _ => long.MaxValue };
+        using (var sink = new PerSubscriptionRecordingSink(tmp.Path, options))
+        {
+            sink.Write(TestUtil.Message("Plant/a", TestUtil.Utf8("1"), mask: subs.Match("Plant/a"), subscriptions: subs));
+            sink.Write(TestUtil.Message("plant/a", TestUtil.Utf8("2"), mask: subs.Match("plant/a"), subscriptions: subs));
+        }
+
+        var upper = Path.Combine(tmp.Path, "Plant%2F%23");
+        var lower = Path.Combine(tmp.Path, "plant%2F%23~2");
+        Assert.Equal("Plant/#", RecordingReader.ReadSubscriptionFilter(upper));
+        Assert.Equal("plant/#", RecordingReader.ReadSubscriptionFilter(lower));
+        Assert.Equal(["Plant/a"], RecordingReader.GetDataFiles(upper).SelectMany(RecordingReader.ReadFile).Select(e => e.Topic));
+        Assert.Equal(["plant/a"], RecordingReader.GetDataFiles(lower).SelectMany(RecordingReader.ReadFile).Select(e => e.Topic));
+    }
+
+    [Theory]
+    [InlineData(null, false)]                  // folder without subscription.json
+    [InlineData("not json", false)]
+    [InlineData("{}", false)]                  // no filter
+    [InlineData("{\"filter\":1}", false)]      // filter is not a string
+    [InlineData("{\"filter\":\"x/#\"}", true)] // same filter: continues in the folder
+    public void Existing_folders_are_reused_only_for_the_same_filter(string? subscriptionJson, bool reused)
+    {
+        using var tmp = new TempDir();
+        var existing = Directory.CreateDirectory(Path.Combine(tmp.Path, "x%2F%23")).FullName;
+        if (subscriptionJson is not null)
+        {
+            File.WriteAllText(Path.Combine(existing, PerSubscriptionRecordingSink.SubscriptionFileName), subscriptionJson);
+        }
+
+        File.WriteAllText(Path.Combine(existing, "000001.jsonl"), "old");
+        var subs = SubscriptionSet.Empty.With(["x/#"]);
+        using (var sink = new PerSubscriptionRecordingSink(tmp.Path, new RecordingOptions { FreeSpaceProbe = _ => long.MaxValue }))
+        {
+            sink.Write(TestUtil.Message("x/1", TestUtil.Utf8("1"), mask: subs.Match("x/1"), subscriptions: subs));
+        }
+
+        var folder = reused ? existing : existing + "~2";
+        Assert.Equal("x/#", RecordingReader.ReadSubscriptionFilter(folder));
+        Assert.Equal("old", File.ReadAllText(Path.Combine(existing, "000001.jsonl")));
+        Assert.True(File.Exists(Path.Combine(folder, reused ? "000002.jsonl" : "000001.jsonl")));
     }
 
     [Fact]
@@ -381,6 +480,24 @@ public class RecordingReaderTests
         }
 
         Assert.Equal(["utf8", "utf8", "json", "base64", "utf8"], entries.Select(e => e.Encoding));
+    }
+
+    [Theory]
+    [InlineData(PayloadClassifier.MaxJsonDepth, "json")]
+    [InlineData(PayloadClassifier.MaxJsonDepth + 1, "utf8")] // too deep for JSON: stored as text
+    public void Deeply_nested_json_reads_back(int depth, string encoding)
+    {
+        using var tmp = new TempDir();
+        var path = tmp.Combine("r.jsonl");
+        var payload = TestUtil.Utf8(new string('[', depth) + new string(']', depth));
+        using (var sink = new SingleFileRecordingSink(path, new RecordingOptions { MaxFileBytes = 0, FreeSpaceProbe = _ => long.MaxValue }))
+        {
+            sink.Write(TestUtil.Message("t", payload));
+        }
+
+        var entry = Assert.Single(RecordingReader.ReadFile(path));
+        Assert.Equal(encoding, entry.Encoding);
+        Assert.Equal(payload, entry.Payload);
     }
 
     [Fact]

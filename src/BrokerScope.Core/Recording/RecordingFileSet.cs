@@ -13,6 +13,7 @@ internal sealed class RecordingFileSet : IDisposable
     private readonly string _directory;
     private readonly Func<int, string> _fileName;
     private readonly bool _writeSidecars;
+    private readonly bool _skipExisting;
     private readonly RecordingOptions _options;
     private readonly byte[] _buffer;
     private readonly HashSet<int> _topicIds = [];
@@ -23,11 +24,17 @@ internal sealed class RecordingFileSet : IDisposable
     private long _firstTicks;
     private long _lastTicks;
 
-    public RecordingFileSet(string directory, Func<int, string> fileName, bool writeSidecars, RecordingOptions options)
+    /// <param name="directory">Folder of the files.</param>
+    /// <param name="fileName">File name for a 1-based file index.</param>
+    /// <param name="writeSidecars">Write a <c>.meta.json</c> per finished file.</param>
+    /// <param name="skipExisting">Skip indices whose file exists; otherwise an existing file is an <see cref="IOException"/>.</param>
+    /// <param name="options">Recording options.</param>
+    public RecordingFileSet(string directory, Func<int, string> fileName, bool writeSidecars, bool skipExisting, RecordingOptions options)
     {
         _directory = directory;
         _fileName = fileName;
         _writeSidecars = writeSidecars;
+        _skipExisting = skipExisting;
         _options = options;
         _buffer = new byte[options.WriteBufferBytes];
     }
@@ -92,12 +99,11 @@ internal sealed class RecordingFileSet : IDisposable
     private FileStream OpenNext(long timestampTicks)
     {
         Directory.CreateDirectory(_directory);
-        string path;
-        do
+        var path = Path.Combine(_directory, _fileName(_nextIndex++));
+        while (_skipExisting && File.Exists(path))
         {
             path = Path.Combine(_directory, _fileName(_nextIndex++));
         }
-        while (File.Exists(path));
 
         CurrentPath = path;
         FileBytes = 0;

@@ -13,7 +13,8 @@
 - [x] Benchmarks + optimization (zero-alloc steady state, ≥100k msg/s, 1M-topic footprint) → BENCHMARKS.md
 - [x] 100% Core coverage (adapter excluded for now)
 - [x] Parallel reviews; record findings
-- [ ] Fix review findings (REVIEW.md), high severity first
+- [x] Fix high-severity review findings
+- [ ] Fix remaining review findings (REVIEW.md)
 
 ## Performance follow-ups
 - [ ] Payload arena in native memory (no gen2 GCs while the window grows)

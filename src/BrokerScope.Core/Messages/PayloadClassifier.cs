@@ -18,7 +18,10 @@ public enum PayloadKind : byte
 /// <summary>Detects how a payload should be displayed / stored. Allocation-free for valid input.</summary>
 public static class PayloadClassifier
 {
-    private static readonly JsonReaderOptions s_readerOptions = new() { MaxDepth = 256 };
+    /// <summary>Deepest nesting accepted as JSON (deeper payloads are stored as text).</summary>
+    public const int MaxJsonDepth = 256;
+
+    private static readonly JsonReaderOptions s_readerOptions = new() { MaxDepth = MaxJsonDepth };
 
     public static PayloadKind Classify(ReadOnlySpan<byte> payload)
     {

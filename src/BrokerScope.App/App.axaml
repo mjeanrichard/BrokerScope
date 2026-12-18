@@ -1,0 +1,69 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="BrokerScope.App.App"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="AppBg" Color="#14161B" />
+          <SolidColorBrush x:Key="RailBg" Color="#0E1014" />
+          <SolidColorBrush x:Key="CardBg" Color="#1B1E25" />
+          <SolidColorBrush x:Key="CardBorder" Color="#272B34" />
+          <SolidColorBrush x:Key="CodeBg" Color="#111318" />
+          <SolidColorBrush x:Key="MutedFg" Color="#8B93A3" />
+          <SolidColorBrush x:Key="FaintFg" Color="#5E6574" />
+          <SolidColorBrush x:Key="BadgeBg" Color="#262A33" />
+          <SolidColorBrush x:Key="RowHover" Color="#1F232B" />
+          <SolidColorBrush x:Key="RowSelected" Color="#22304A" />
+          <SolidColorBrush x:Key="RailSelected" Color="#1E2533" />
+          <SolidColorBrush x:Key="AccentFg" Color="#7AA7FF" />
+          <SolidColorBrush x:Key="OkBrush" Color="#3FB950" />
+          <SolidColorBrush x:Key="WarnBrush" Color="#D29922" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#F0525A" />
+          <SolidColorBrush x:Key="DangerSoft" Color="#3A1F24" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="AppBg" Color="#F5F6F8" />
+          <SolidColorBrush x:Key="RailBg" Color="#ECEEF2" />
+          <SolidColorBrush x:Key="CardBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CardBorder" Color="#E1E4EA" />
+          <SolidColorBrush x:Key="CodeBg" Color="#F7F8FA" />
+          <SolidColorBrush x:Key="MutedFg" Color="#667085" />
+          <SolidColorBrush x:Key="FaintFg" Color="#98A2B3" />
+          <SolidColorBrush x:Key="BadgeBg" Color="#EEF0F4" />
+          <SolidColorBrush x:Key="RowHover" Color="#F2F4F7" />
+          <SolidColorBrush x:Key="RowSelected" Color="#E3ECFF" />
+          <SolidColorBrush x:Key="RailSelected" Color="#DCE3F0" />
+          <SolidColorBrush x:Key="AccentFg" Color="#2F6BEA" />
+          <SolidColorBrush x:Key="OkBrush" Color="#1A7F37" />
+          <SolidColorBrush x:Key="WarnBrush" Color="#9A6700" />
+          <SolidColorBrush x:Key="DangerBrush" Color="#CF222E" />
+          <SolidColorBrush x:Key="DangerSoft" Color="#FDECEE" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
+
+      <!-- Line icons (24x24, stroked) -->
+      <StreamGeometry x:Key="IconTree">M3 5h6 M3 5v12a2 2 0 0 0 2 2h4 M3 12h6 M13 5h8 M13 12h8 M13 19h8</StreamGeometry>
+      <StreamGeometry x:Key="IconPlug">M12 22v-5 M9 8V2 M15 8V2 M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z</StreamGeometry>
+      <StreamGeometry x:Key="IconRss">M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16 M5 18.5a0.5 0.5 0 1 0 0.01 0</StreamGeometry>
+      <StreamGeometry x:Key="IconRecord">M12 3a9 9 0 1 0 0.01 0Z M12 8a4 4 0 1 0 0.01 0Z</StreamGeometry>
+      <StreamGeometry x:Key="IconChevron">M9 6l6 6-6 6</StreamGeometry>
+      <StreamGeometry x:Key="IconX">M6 6l12 12 M18 6L6 18</StreamGeometry>
+      <StreamGeometry x:Key="IconPlus">M12 5v14 M5 12h14</StreamGeometry>
+      <StreamGeometry x:Key="IconFolder">M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-0.9l-0.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#3D7BFA" RegionColor="#14161B" AltHigh="#14161B" />
+        <ColorPaletteResources x:Key="Light" Accent="#2F6BEA" RegionColor="#F5F6F8" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://BrokerScope.App/Styles.axaml" />
+  </Application.Styles>
+</Application>

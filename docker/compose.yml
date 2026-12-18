@@ -1,0 +1,14 @@
+# Local test brokers. Start: docker compose -f docker/compose.yml up -d
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+  emqx:
+    image: emqx/emqx:5
+    profiles: ["emqx"]
+    ports:
+      - "1884:1883"
+      - "18083:18083"

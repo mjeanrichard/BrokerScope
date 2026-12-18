@@ -16,6 +16,17 @@
 - [x] Fix high-severity review findings
 - [ ] Fix remaining review findings (REVIEW.md)
 
+## Initial UI (minimal, for experimenting)
+- [x] App skeleton: `BrokerScope.App` (Avalonia, CommunityToolkit.Mvvm); owns pipeline, tree, window
+- [x] Connection panel: host, port, client id, user/pass, TLS (+allow untrusted w/ warning), 3.1.1/5; connect/disconnect + status; last settings in local JSON (no password)
+- [x] Subscriptions: editable filter list (default `#`), add/remove while connected, 64 limit
+- [x] Topic tree: flattened virtualized list; row = name + count (own; subtree in parentheses when collapsed), preview, last timestamp; children sorted by name; timer refresh via `DrainChanges`
+- [x] Message details: topic, time, QoS, retain; payload JSON pretty / text / hex fallback; message list of selected topic (own only)
+- [x] Recording controls: start/stop, layout, path picker, default rollover; status + message count
+- [x] Status bar: received, dropped, topic count, window memory
+- [x] Load generator CLI + Docker broker (Mosquitto/EMQX)
+- [x] Named, saved connection profiles; passwords in Windows Credential Manager
+
 ## Performance follow-ups
 - [ ] Payload arena in native memory (no gen2 GCs while the window grows)
 - [ ] Custom allocation-free PUBLISH reader (MQTTnet allocates ~3.3 KB/msg)
@@ -23,16 +34,17 @@
 - [ ] Faster JSON validation (dominates recording CPU)
 
 ## Later
-- [ ] Topic tree view (UI)
-- [ ] Payload display: Text + JSON (auto-detect, override, large payload handling)
-- [ ] Payload display: Hex
+- [ ] Payload display: manual Text/JSON/Hex override, JSON highlighting, "show more" for large payloads
+- [ ] Message list: toggle to include descendants
+- [ ] Show MQTT 5 properties
+- [ ] Tree activity indicator
 - [ ] Tree filter (text/wildcard)
 - [ ] Message list filter (payload text, QoS, retain)
-- [ ] Load generator CLI + Docker broker (Mosquitto/EMQX)
 - [ ] Basic publish (separate tab)
 - [ ] Client certificate auth
 - [ ] WebSocket transport (ws/wss)
-- [ ] Saved connection profiles (encrypted passwords)
+- [ ] Saved passwords on macOS (Keychain) / Linux (Secret Service)
+- [ ] Subscription presets (saved filter sets)
 - [ ] Multiple simultaneous connections in UI
 - [ ] Replay recording into tree
 - [ ] Republish recording to broker

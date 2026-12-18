@@ -1,0 +1,408 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:BrokerScope.App.ViewModels"
+        x:Class="BrokerScope.App.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="BrokerScope" Width="1360" Height="880" MinWidth="900" MinHeight="560">
+
+  <DockPanel>
+    <!-- Navigation rail -->
+    <Border DockPanel.Dock="Left" Width="88" Background="{DynamicResource RailBg}"
+            BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Width="34" Height="34" CornerRadius="9" Margin="0,16,0,18"
+                Background="{DynamicResource SystemAccentColor}" HorizontalAlignment="Center">
+          <TextBlock Text="B" Foreground="White" FontWeight="Bold" FontSize="17"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <ListBox Classes="rail" SelectedIndex="{Binding PageIndex}">
+          <ListBoxItem ToolTip.Tip="Topic tree and messages">
+            <StackPanel>
+              <Path Classes="icon" Data="{StaticResource IconTree}" />
+              <TextBlock Classes="railLabel" Text="Monitor" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem ToolTip.Tip="Broker connection">
+            <StackPanel>
+              <Panel HorizontalAlignment="Center">
+                <Path Classes="icon" Data="{StaticResource IconPlug}" />
+                <Ellipse Classes="dot" Fill="{DynamicResource OkBrush}" IsVisible="{Binding Connection.IsConnected}"
+                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-5,0" />
+                <Ellipse Classes="dot" Fill="{DynamicResource WarnBrush}" IsVisible="{Binding Connection.IsConnecting}"
+                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-5,0" />
+              </Panel>
+              <TextBlock Classes="railLabel" Text="Connection" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem ToolTip.Tip="Topic filters for all connections">
+            <StackPanel>
+              <Path Classes="icon" Data="{StaticResource IconRss}" />
+              <TextBlock Classes="railLabel" Text="Subscriptions" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem ToolTip.Tip="Record messages to files">
+            <StackPanel>
+              <Path Classes="icon" Data="{StaticResource IconRecord}" Classes.recording="{Binding Recording.IsRecording}" />
+              <TextBlock Classes="railLabel" Text="Recording" />
+            </StackPanel>
+          </ListBoxItem>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- Status bar -->
+    <Border DockPanel.Dock="Bottom" Padding="14,0" Height="30"
+            BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0">
+      <DockPanel>
+        <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Ellipse Classes="dot" Fill="{DynamicResource OkBrush}" IsVisible="{Binding Connection.IsConnected}" />
+            <Ellipse Classes="dot" Fill="{DynamicResource FaintFg}" IsVisible="{Binding !Connection.IsConnected}" />
+            <TextBlock Text="{Binding Connection.Target}" IsVisible="{Binding Connection.IsConnected}" />
+            <TextBlock Text="{Binding Connection.StateText}" IsVisible="{Binding !Connection.IsConnected}" Classes="muted" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding Recording.IsRecording}">
+            <Ellipse Classes="dot" Fill="{DynamicResource DangerBrush}" />
+            <TextBlock Text="{Binding Recording.StatusText}" />
+          </StackPanel>
+          <TextBlock Classes="error" Text="{Binding Status.Error}" />
+        </StackPanel>
+        <TextBlock Text="{Binding Status.Text}" Classes="muted" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <Panel>
+      <!-- ============ Monitor ============ -->
+      <Grid ColumnDefinitions="11*,10,9*" Margin="14" IsVisible="{Binding IsMonitorPage}">
+
+        <!-- Topic tree -->
+        <Border Grid.Column="0" Classes="card" Padding="0" DataContext="{Binding Tree}" x:DataType="vm:TopicTreeViewModel">
+          <DockPanel>
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="5*,4*,72" Margin="18,12,18,8">
+              <TextBlock Grid.Column="0" Classes="caption" Text="TOPIC" />
+              <TextBlock Grid.Column="1" Classes="caption" Text="LAST PAYLOAD" />
+              <TextBlock Grid.Column="2" Classes="caption" Text="LAST" HorizontalAlignment="Right" />
+            </Grid>
+            <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource CardBorder}" />
+            <ListBox Name="TreeList" Classes="rows" Margin="0,6" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:TopicRow">
+                  <Grid ColumnDefinitions="5*,4*,72" Background="Transparent">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="{Binding Indent}" Spacing="4" ClipToBounds="True">
+                      <Panel Width="20" Height="20" VerticalAlignment="Center">
+                        <Button Classes="ghost" Padding="0" Width="20" Height="20" Command="{Binding ToggleCommand}" IsVisible="{Binding CanExpand}">
+                          <Path Classes="icon small chevron" Classes.expanded="{Binding ShowExpanded}" Data="{StaticResource IconChevron}" />
+                        </Button>
+                      </Panel>
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                      <Border Classes="badge" Margin="4,0,0,0"
+                              IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding CountText}" />
+                      </Border>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding Preview}" Classes="mono muted" FontSize="12"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding LastText}" Classes="faint" FontSize="12"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+
+        <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+
+        <!-- Details -->
+        <Border Grid.Column="2" Classes="card" Padding="0" DataContext="{Binding Details}" x:DataType="vm:DetailsViewModel">
+          <Panel>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" IsVisible="{Binding !HasSelection}">
+              <Path Classes="icon" Data="{StaticResource IconTree}" Width="32" Height="32" Stroke="{DynamicResource FaintFg}" HorizontalAlignment="Center" />
+              <TextBlock Text="Select a topic to see its messages" Classes="muted" />
+            </StackPanel>
+
+            <Grid RowDefinitions="Auto,3*,Auto,2*" IsVisible="{Binding HasSelection}">
+              <!-- Header -->
+              <StackPanel Grid.Row="0" Margin="18,14,18,12" Spacing="10">
+                <SelectableTextBlock Text="{Binding Topic}" FontFamily="{StaticResource Mono}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <WrapPanel ItemSpacing="6" LineSpacing="6" IsVisible="{Binding HasMessage}">
+                  <Border Classes="chip"><TextBlock Text="{Binding ShownMessage.TimeText, FallbackValue=''}" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding ShownMessage.Qos, StringFormat='QoS {0}', FallbackValue=''}" /></Border>
+                  <Border Classes="chip" IsVisible="{Binding ShownMessage.Retain, FallbackValue=False}"><TextBlock Text="Retained" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding SizeText}" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding KindText}" /></Border>
+                </WrapPanel>
+                <TextBlock Classes="muted" Text="No messages on this topic in memory." IsVisible="{Binding !HasMessage}" />
+              </StackPanel>
+
+              <!-- Payload -->
+              <Border Grid.Row="1" Classes="code" Margin="18,0,18,0">
+                <TextBox Text="{Binding PayloadText}" Classes="mono" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                         FontSize="12" Background="Transparent" BorderThickness="0" Padding="12,10"
+                         VerticalContentAlignment="Top"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+              </Border>
+
+              <!-- Message list -->
+              <Grid Grid.Row="2" ColumnDefinitions="96,56,*" Margin="24,16,24,6">
+                <TextBlock Grid.Column="0" Classes="caption" Text="TIME" />
+                <TextBlock Grid.Column="1" Classes="caption" Text="QOS" />
+                <TextBlock Grid.Column="2" Classes="caption" Text="PAYLOAD" />
+              </Grid>
+              <ListBox Grid.Row="3" Classes="rows" Margin="0,0,0,8" ItemsSource="{Binding Messages}" SelectedItem="{Binding SelectedMessage}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MessageItem">
+                    <Grid ColumnDefinitions="96,56,*">
+                      <TextBlock Grid.Column="0" Text="{Binding TimeText}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Flags}" Classes="faint" FontSize="12" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding Preview}" Classes="mono" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </Panel>
+        </Border>
+      </Grid>
+
+      <!-- ============ Connection ============ -->
+      <ScrollViewer IsVisible="{Binding IsConnectionPage}">
+        <StackPanel Margin="40,36" HorizontalAlignment="Left" Spacing="20"
+                    DataContext="{Binding Connection}" x:DataType="vm:ConnectionViewModel">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="title" Text="Connections" />
+            <TextBlock Classes="muted" Text="Saved brokers. The name is used for the topic tree and recordings." />
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <!-- Saved connections -->
+            <Border Classes="card" Padding="0" Width="260" VerticalAlignment="Top">
+              <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="16,12,8,8">
+                  <Button DockPanel.Dock="Right" Classes="ghost" Command="{Binding NewCommand}" ToolTip.Tip="New connection">
+                    <Path Classes="icon small" Data="{StaticResource IconPlus}" />
+                  </Button>
+                  <TextBlock Classes="caption" Text="SAVED" VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox Classes="rows" Margin="0,0,0,8" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                         IsEnabled="{Binding IsEditable}">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ProfileItem">
+                      <DockPanel Margin="4,6">
+                        <Ellipse DockPanel.Dock="Right" Classes="dot" Fill="{DynamicResource OkBrush}" IsVisible="{Binding IsConnected}" />
+                        <StackPanel Spacing="1">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </DockPanel>
+            </Border>
+
+            <!-- Editor -->
+            <Border Classes="card" Width="520" VerticalAlignment="Top" IsVisible="{Binding SelectedProfile, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <StackPanel Spacing="16">
+                <StackPanel Spacing="16" IsEnabled="{Binding IsEditable}">
+                  <StackPanel>
+                    <TextBlock Classes="field" Text="Name" />
+                    <TextBox Text="{Binding Name}" PlaceholderText="e.g. Plant 1 production" />
+                  </StackPanel>
+                  <Grid ColumnDefinitions="*,12,120">
+                    <StackPanel Grid.Column="0">
+                      <TextBlock Classes="field" Text="Host" />
+                      <TextBox Text="{Binding Host}" PlaceholderText="broker.example.com" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Classes="field" Text="Port" />
+                      <TextBox Text="{Binding Port}" />
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel>
+                    <TextBlock Classes="field" Text="Protocol" />
+                    <StackPanel Orientation="Horizontal" Spacing="20">
+                      <RadioButton GroupName="protocol" IsChecked="{Binding IsV5}" Content="MQTT 5" />
+                      <RadioButton GroupName="protocol" IsChecked="{Binding !IsV5}" Content="MQTT 3.1.1" />
+                    </StackPanel>
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Classes="field" Text="Client ID" />
+                    <TextBox Text="{Binding ClientId}" PlaceholderText="Generated if empty" />
+                  </StackPanel>
+                  <Grid ColumnDefinitions="*,12,*">
+                    <StackPanel Grid.Column="0">
+                      <TextBlock Classes="field" Text="Username" />
+                      <TextBox Text="{Binding Username}" PlaceholderText="Optional" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Classes="field" Text="Password" />
+                      <TextBox Text="{Binding Password}" PasswordChar="•" PlaceholderText="Optional" />
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Spacing="2">
+                    <CheckBox IsChecked="{Binding SavePassword}" IsEnabled="{Binding CanSavePassword}" Content="Save password" />
+                    <TextBlock Classes="faint" FontSize="12" Margin="28,0,0,0" Text="{Binding SavePasswordHint}" />
+                  </StackPanel>
+                  <StackPanel>
+                    <TextBlock Classes="field" Text="Security" />
+                    <StackPanel Orientation="Horizontal" Spacing="20">
+                      <CheckBox IsChecked="{Binding UseTls}" Content="Use TLS" />
+                      <CheckBox IsChecked="{Binding AllowUntrustedCertificates}" IsEnabled="{Binding UseTls}" Content="Allow untrusted certificates" />
+                    </StackPanel>
+                    <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarnBrush}" FontSize="12"
+                               IsVisible="{Binding ShowUntrustedWarning}"
+                               Text="Certificate validation is disabled: the broker's identity is not verified." />
+                  </StackPanel>
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource CardBorder}" Margin="-20,0" />
+
+                <!-- Delete confirmation -->
+                <Border Background="{DynamicResource DangerSoft}" CornerRadius="8" Padding="12,8" IsVisible="{Binding IsConfirmingDelete}">
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                      <Button Content="Cancel" Command="{Binding CancelDeleteCommand}" />
+                      <Button Content="Delete" Classes="danger" Command="{Binding DeleteCommand}" />
+                    </StackPanel>
+                    <TextBlock Text="Delete this connection and its saved password?" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </DockPanel>
+                </Border>
+
+                <DockPanel IsVisible="{Binding !IsConfirmingDelete}">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Ellipse Classes="dot" Fill="{DynamicResource OkBrush}" IsVisible="{Binding IsConnected}" />
+                    <Ellipse Classes="dot" Fill="{DynamicResource WarnBrush}" IsVisible="{Binding IsConnecting}" />
+                    <Ellipse Classes="dot" Fill="{DynamicResource FaintFg}" IsVisible="{Binding IsEditable}" />
+                    <TextBlock Text="{Binding StateText}" />
+                    <TextBlock Text="· unsaved changes" Classes="faint" IsVisible="{Binding IsDirty}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button Classes="ghost" Command="{Binding DeleteCommand}" ToolTip.Tip="Delete connection" IsVisible="{Binding IsEditable}">
+                      <TextBlock Text="Delete" Foreground="{DynamicResource DangerBrush}" />
+                    </Button>
+                    <Button Content="Save" Command="{Binding SaveCommand}" IsVisible="{Binding IsEditable}" />
+                    <Button Content="Disconnect" Command="{Binding DisconnectCommand}" IsVisible="{Binding !IsEditable}" />
+                    <Button Content="Connect" Classes="accent" Command="{Binding ConnectCommand}" IsVisible="{Binding IsEditable}" />
+                  </StackPanel>
+                </DockPanel>
+                <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ============ Subscriptions ============ -->
+      <ScrollViewer IsVisible="{Binding IsSubscriptionsPage}">
+        <StackPanel Margin="40,36" Width="560" HorizontalAlignment="Left" Spacing="20"
+                    DataContext="{Binding Subscriptions}" x:DataType="vm:SubscriptionsViewModel">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="title" Text="Subscriptions" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Topic filters used for every connection. Changes apply immediately while connected." />
+          </StackPanel>
+
+          <Border Classes="card">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="*,8,Auto">
+                <TextBox Text="{Binding NewFilter}" Classes="mono" PlaceholderText="Add a topic filter, e.g. site/+/temperature">
+                  <TextBox.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding AddCommand}" />
+                  </TextBox.KeyBindings>
+                </TextBox>
+                <Button Grid.Column="2" Classes="accent" Command="{Binding AddCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Path Classes="icon small" Data="{StaticResource IconPlus}" Stroke="White" />
+                    <TextBlock Text="Add" />
+                  </StackPanel>
+                </Button>
+              </Grid>
+              <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+              <DockPanel>
+                <TextBlock Classes="caption" Text="ACTIVE FILTERS" />
+                <TextBlock Classes="faint" FontSize="12" Text="{Binding CountText}" HorizontalAlignment="Right" />
+              </DockPanel>
+              <TextBlock Classes="muted" Text="No subscriptions: nothing will be received." IsVisible="{Binding IsEmpty}" />
+              <ItemsControl ItemsSource="{Binding Filters}" Name="FilterList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Border Classes="code" Margin="0,3" Padding="12,4,4,4">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Classes="ghost" ToolTip.Tip="Remove"
+                                Command="{Binding #FilterList.((vm:SubscriptionsViewModel)DataContext).RemoveCommand}"
+                                CommandParameter="{Binding}">
+                          <Path Classes="icon small" Data="{StaticResource IconX}" />
+                        </Button>
+                        <TextBlock Text="{Binding}" Classes="mono" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ============ Recording ============ -->
+      <ScrollViewer IsVisible="{Binding IsRecordingPage}">
+        <StackPanel Margin="40,36" Width="560" HorizontalAlignment="Left" Spacing="20"
+                    DataContext="{Binding Recording}" x:DataType="vm:RecordingViewModel">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="title" Text="Recording" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Write messages of the current connection to readable JSON Lines files." />
+          </StackPanel>
+
+          <Border Classes="card">
+            <StackPanel Spacing="16">
+              <StackPanel Spacing="10" IsEnabled="{Binding IsEditable}">
+                <TextBlock Classes="caption" Text="FORMAT" />
+                <RadioButton GroupName="layout" Classes="option" IsChecked="{Binding IsSingleFile}">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="Single file" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                               Text="Every message once, in time order, in one .jsonl file. Best for low volume." />
+                  </StackPanel>
+                </RadioButton>
+                <RadioButton GroupName="layout" Classes="option" IsChecked="{Binding IsPerSubscription}">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="Per subscription" FontWeight="SemiBold" />
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                               Text="A folder per subscription; files roll over at 1 GB. Best for high volume." />
+                  </StackPanel>
+                </RadioButton>
+
+                <TextBlock Classes="caption" Text="LOCATION" Margin="0,8,0,0" />
+                <Grid ColumnDefinitions="*,8,Auto">
+                  <TextBox Text="{Binding Path}" PlaceholderText="{Binding PathHint}" />
+                  <Button Grid.Column="2" Command="{Binding BrowseCommand}" ToolTip.Tip="Browse">
+                    <Path Classes="icon small" Data="{StaticResource IconFolder}" Stroke="{DynamicResource MutedFg}" Width="16" Height="16" />
+                  </Button>
+                </Grid>
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource CardBorder}" Margin="-20,0" />
+
+              <DockPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Ellipse Classes="dot" Fill="{DynamicResource DangerBrush}" IsVisible="{Binding IsRecording}" />
+                  <TextBlock Text="{Binding StatusText}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                  <Button Classes="accent" Content="Start recording" Command="{Binding StartCommand}" IsVisible="{Binding !IsRecording}" />
+                  <Button Classes="danger" Content="Stop recording" Command="{Binding StopCommand}" IsVisible="{Binding IsRecording}" />
+                </StackPanel>
+              </DockPanel>
+              <SelectableTextBlock FontFamily="{StaticResource Mono}" Foreground="{DynamicResource MutedFg}" FontSize="12" Text="{Binding Target}" TextWrapping="Wrap"
+                                   IsVisible="{Binding Target, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</Window>

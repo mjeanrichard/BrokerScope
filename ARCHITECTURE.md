@@ -33,17 +33,19 @@ recordings/<start>_<connection>/
 ## Projects
 - `src/BrokerScope.Core` – no UI/MQTT dependencies; all performance-critical code.
 - `src/BrokerScope.Mqtt` – MQTTnet adapter.
+- `src/BrokerScope.App` – Avalonia desktop app (CommunityToolkit.Mvvm). Per-user app data folder (`%APPDATA%`, `~/Library/Application Support`, `~/.config` + `/BrokerScope`): `connections.json` (named profiles, no passwords), `settings.json` (last connection, subscriptions, recording). Passwords via `ISecretStore`: Windows Credential Manager (`BrokerScope/connection/<id>`); other OS: not saved yet.
+- `tools/BrokerScope.LoadGen` – publishes generated traffic (`--help`); `docker/compose.yml` – Mosquitto on 1883 (EMQX on 1884 with `--profile emqx`).
 - `tests/*` – xUnit; Core has a 100% line/branch coverage gate (`dotnet test /p:CollectCoverage=true`).
 - `bench/BrokerScope.Benchmarks` – BenchmarkDotNet + throughput/footprint/receive tools; results in BENCHMARKS.md.
 
 ## Components
-- **BrokerConnection** (Mqtt) – connect/subscribe; copies each message (topic, QoS, retain, MQTT 5 properties blob, payload) into its connection's producer. Plain TCP uses a read-buffered stream (MQTTnet's tiny reads otherwise cap throughput).
+- **BrokerConnection** (Mqtt) – connect/subscribe, `Disconnected` event; copies each message (topic, QoS, retain, MQTT 5 properties blob, payload) into its connection's producer. Plain TCP uses a read-buffered stream (MQTTnet's tiny reads otherwise cap throughput).
 - **IngestProducer** – per connection, single-producer/single-consumer ring (entry ring + byte ring), no allocations; backpressure Block (default) or Drop.
 - **IngestPipeline** – one consumer thread, batches per connection: under `SyncRoot` updates tree + window; payload classification runs in parallel on worker threads (for recording); then calls recording sinks outside the lock. A throwing sink is detached; any other error stops the pipeline (`Error`) and completes all sinks.
 - **TopicTree** – struct-of-arrays nodes; paths are prefixes of received topic strings (no extra strings); open-addressing index; per node own/subtree counts, timestamps, preview (only for nodes with messages), cached subscription mask; change queue for the UI.
 - **MessageWindow** – per-topic limit + global memory cap; slots in linked lists (global arrival order + per topic), payloads in a size-class slab arena (slabs shared between classes, empty slabs released beyond a small pool, so reserved memory follows the cap).
 - **Recording sinks** – `SingleFileRecordingSink`, `PerSubscriptionRecordingSink`; shared JSONL formatter (`enc`: json raw / utf8 / base64), rollover, sidecars, disk-space stop, any error → Faulted status. `RecordingReader` reads files back (for replay later).
-- **UI** – tree, message details, controls (not started). Reads tree/window under `SyncRoot`, drains tree changes a few times per second.
+- **UI** – pages via a left icon rail: Monitor (tree, details on the right), Connection, Subscriptions, Recording; status bar (connection, recording, totals) on all pages. Light/dark theme follows the OS (palette in `App.axaml`, styles in `Styles.axaml`). Opens on Connection, switches to Monitor after connecting. `Session` owns the pipeline and the one broker connection (one pipeline connection per connection name, reused on reconnect; the name is the tree root and recording name). A 250 ms timer captures changed values under `SyncRoot` and updates view models after releasing it. Details copy only new window messages of the selected topic. Tree is a flattened virtualized list: one row per visible node (indent by depth, expander); expand/collapse inserts/removes child rows; children sorted by name. Count is shown next to the node name.
 - Hot paths allocate nothing in steady state (verified by tests and benchmarks). The only per-message allocations are MQTTnet's.
 
 ## Diagrams
@@ -56,7 +58,7 @@ actor User
 node "MQTT broker" as Broker
 database "Recording files\n*.jsonl, *.meta.json" as Files
 
-package "UI (Avalonia, not started)" {
+package "BrokerScope.App (Avalonia)" {
   [Views / view models] as UI
 }
 package "BrokerScope.Mqtt" {
@@ -183,7 +185,7 @@ IngestPipeline --> UI : task completes
 @enduml
 ```
 
-### UI refresh (planned)
+### UI refresh
 ```plantuml
 @startuml
 participant "UI timer\n(few times per second)" as UI
@@ -194,11 +196,11 @@ participant MessageWindow
 UI -> IngestPipeline : lock SyncRoot
 activate UI
 UI -> TopicTree : DrainChanges(list)
-UI -> TopicTree : counts, timestamps, preview of changed nodes
-UI -> MessageWindow : GetTopicMessages(selected) / TryGetLatest
+UI -> TopicTree : counts, timestamps, preview of visible changed nodes;\nnew children of expanded nodes
+UI -> MessageWindow : GetTopicMessages(selected), copy new ones
 UI -> IngestPipeline : release SyncRoot
 deactivate UI
-UI -> UI : update view models outside the lock
+UI -> UI : insert new rows sorted, update row text,\nmessage list, status bar
 @enduml
 ```
 
@@ -218,5 +220,6 @@ UI -> UI : update view models outside the lock
 - Desktop UI (not a web app); high performance is the priority, cross-platform is a secondary plus.
 - MQTT 3.1.1 and 5, selectable per connection; show MQTT 5 properties.
 - Security: username/password, TLS (allow self-signed with warning), client certificates, WebSocket (ws/wss).
+- Subscriptions are global, not part of a connection: applied to every connection. Saved subscription presets later.
 - UI uses one broker connection at a time; storage and ingest are designed for multiple (messages tagged with connection).
 - Saved connection profiles; passwords encrypted via OS secure storage.

@@ -52,6 +52,7 @@ public sealed class BrokerConnection : IAsyncDisposable
     private readonly ReusableBufferWriter _properties = new(256);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HashSet<string> _subscriptions = new(StringComparer.Ordinal);
+    private volatile bool _disconnecting;
 
     public BrokerConnection(IngestProducer producer, BrokerConnectionOptions options)
     {
@@ -61,7 +62,14 @@ public sealed class BrokerConnection : IAsyncDisposable
         _options = options;
         _client = new MqttClientFactory().CreateMqttClient();
         _client.ApplicationMessageReceivedAsync += OnMessageReceived;
+        _client.DisconnectedAsync += OnDisconnected;
     }
+
+    /// <summary>
+    /// Raised on an MQTT client thread when an established connection ends,
+    /// with the reason; <c>null</c> when <see cref="DisconnectAsync"/> was called.
+    /// </summary>
+    public event Action<string?>? Disconnected;
 
     public IngestProducer Producer { get; }
 
@@ -172,6 +180,7 @@ public sealed class BrokerConnection : IAsyncDisposable
     {
         if (_client.IsConnected)
         {
+            _disconnecting = true;
             await _client.DisconnectAsync(new MqttClientDisconnectOptions(), cancellationToken).ConfigureAwait(false);
         }
     }
@@ -181,6 +190,22 @@ public sealed class BrokerConnection : IAsyncDisposable
         await DisconnectAsync().ConfigureAwait(false);
         _client.Dispose();
         _gate.Dispose();
+    }
+
+    private Task OnDisconnected(MqttClientDisconnectedEventArgs e)
+    {
+        if (e.ClientWasConnected)
+        {
+            string? reason = null;
+            if (!_disconnecting)
+            {
+                reason = !string.IsNullOrEmpty(e.ReasonString) ? e.ReasonString : e.Exception?.Message ?? e.Reason.ToString();
+            }
+
+            Disconnected?.Invoke(reason);
+        }
+
+        return Task.CompletedTask;
     }
 
     private Task OnMessageReceived(MqttApplicationMessageReceivedEventArgs e)

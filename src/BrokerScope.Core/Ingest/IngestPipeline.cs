@@ -68,6 +68,9 @@ public sealed class IngestPipeline : IDisposable
     /// <summary>Test hook invoked once per batch on the consumer thread.</summary>
     internal Action? OnBatchForTesting { get; set; }
 
+    /// <summary>Test hook invoked on the consumer thread just before it checks whether to sleep.</summary>
+    internal Action? OnWaitForTesting { get; set; }
+
     /// <summary>Registers a connection and returns its queue writer.</summary>
     public IngestProducer AddConnection(string name)
     {
@@ -293,6 +296,7 @@ public sealed class IngestPipeline : IDisposable
         _dataAvailable.Reset();
         Volatile.Write(ref _consumerSleeping, 1);
         Interlocked.MemoryBarrier();
+        OnWaitForTesting?.Invoke();
         if (!AnyAvailable() && !_stopRequested && _removals.IsEmpty)
         {
             _dataAvailable.Wait();

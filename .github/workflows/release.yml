@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (e.g. 1.2.0, 1.2.0-beta.1)
+        required: true
+      create-release:
+        description: Tag v<version> and create a GitHub release (master only)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: v${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CREATE: ${{ inputs.create-release }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$VERSION'"; exit 1
+          fi
+          if [[ "$CREATE" == "true" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
+              echo "::error::Releases are created from master only"; exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+              echo "::error::Tag $TAG already exists"; exit 1
+            fi
+          fi
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build
+        run: dotnet build BrokerScope.slnx -c Release
+
+      - name: Test (Core coverage gate 100%)
+        run: dotnet test BrokerScope.slnx -c Release --no-build -p:CollectCoverage=true
+
+      - name: Publish portable exe
+        shell: bash
+        run: |
+          dotnet publish src/BrokerScope.App/BrokerScope.App.csproj -c Release -r win-x64 \
+            --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+            -p:EnableCompressionInSingleFile=true -p:Version="$VERSION" -o publish
+          mkdir dist
+          cp publish/BrokerScope.App.exe "dist/BrokerScope-$VERSION-win-x64.exe"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: BrokerScope-${{ inputs.version }}-win-x64
+          path: dist/
+
+      - name: Create tag and release
+        if: inputs.create-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          [[ "$VERSION" == *-* ]] && prerelease="--prerelease"
+          gh release create "$TAG" dist/*.exe --target "$GITHUB_SHA" --title "BrokerScope $VERSION" \
+            --generate-notes $prerelease

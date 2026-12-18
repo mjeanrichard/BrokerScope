@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories: ["/src/*", "/tests/*", "/tools/*", "/bench/*"]
+    schedule:
+      interval: weekly
+    groups:
+      # Avalonia packages must share one version.
+      avalonia:
+        patterns: ["Avalonia*"]
+      test:
+        patterns: ["xunit*", "coverlet*", "Microsoft.NET.Test.Sdk", "Microsoft.Extensions.TimeProvider.Testing"]
+      other:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

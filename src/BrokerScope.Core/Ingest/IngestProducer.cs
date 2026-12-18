@@ -106,6 +106,9 @@ public sealed class IngestProducer
         return true;
     }
 
+    /// <summary>Test hook invoked on the producer thread just before it checks whether to wait for space.</summary>
+    internal Action? OnWaitForSpaceForTesting { get; set; }
+
     // ---------------- consumer side (pipeline thread only) ----------------
 
     internal int Available => (int)(Volatile.Read(ref _entryHead) - _entryTail);
@@ -172,6 +175,7 @@ public sealed class IngestProducer
         _spaceAvailable.Reset();
         Volatile.Write(ref _producerWaiting, 1);
         Interlocked.MemoryBarrier();
+        OnWaitForSpaceForTesting?.Invoke();
         if (!HasSpace(length) && _pipeline.IsAccepting)
         {
             _spaceAvailable.Wait(50);

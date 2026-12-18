@@ -8,6 +8,7 @@
 - MQTT: MQTTnet
 - Storage: JSON Lines files (readable)
 - Tests: xUnit (core logic), BenchmarkDotNet (ingest + recording, no network), load generator CLI against Mosquitto/EMQX in Docker. No automated UI tests.
+- Limit: 64 subscriptions per connection (match mask is a `ulong`).
 
 ## Recording format
 Two layouts, chosen when starting a recording; same JSONL line format, same pipeline and reader.
@@ -29,12 +30,21 @@ recordings/<start>_<connection>/
 - Sidecar `.meta.json` per file: time range, message count, topics (used to skip files when filtering).
 - Single batched sequential writer per stream.
 
+## Projects
+- `src/BrokerScope.Core` – no UI/MQTT dependencies; all performance-critical code.
+- `src/BrokerScope.Mqtt` – MQTTnet adapter.
+- `tests/*` – xUnit; Core has a 100% line/branch coverage gate (`dotnet test /p:CollectCoverage=true`).
+- `bench/BrokerScope.Benchmarks` – BenchmarkDotNet + throughput/footprint/receive tools; results in BENCHMARKS.md.
+
 ## Components
-- **Connection** – broker connect/subscribe.
-- **Ingest pipeline** – bounded channel, batched processing (decouples network from UI/storage).
-- **Storage** – persists recorded messages.
-- **Topic tree model** – hierarchical view of topics, throttled UI updates.
-- **UI** – tree, message details, controls.
+- **BrokerConnection** (Mqtt) – connect/subscribe; copies each message (topic, QoS, retain, MQTT 5 properties blob, payload) into its connection's producer. Plain TCP uses a read-buffered stream (MQTTnet's tiny reads otherwise cap throughput).
+- **IngestProducer** – per connection, single-producer/single-consumer ring (entry ring + byte ring), no allocations; backpressure Block (default) or Drop.
+- **IngestPipeline** – one consumer thread, batches per connection: under `SyncRoot` updates tree + window; payload classification runs in parallel on worker threads (for recording); then calls recording sinks outside the lock.
+- **TopicTree** – struct-of-arrays nodes; paths are prefixes of received topic strings (no extra strings); open-addressing index; per node own/subtree counts, timestamps, preview (only for nodes with messages), cached subscription mask; change queue for the UI.
+- **MessageWindow** – per-topic limit + global memory cap; slots in linked lists (global arrival order + per topic), payloads in a size-class slab arena.
+- **Recording sinks** – `SingleFileRecordingSink`, `PerSubscriptionRecordingSink`; shared JSONL formatter (`enc`: json raw / utf8 / base64), rollover, sidecars, disk-space stop, I/O errors → Faulted status. `RecordingReader` reads files back (for replay later).
+- **UI** – tree, message details, controls (not started). Reads tree/window under `SyncRoot`, drains tree changes a few times per second.
+- Hot paths allocate nothing in steady state (verified by tests and benchmarks). The only per-message allocations are MQTTnet's.
 
 ## Requirements
 - Monitor and record MQTT messages.

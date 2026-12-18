@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrokerScope.Core.Tests" />
+    <InternalsVisibleTo Include="BrokerScope.Benchmarks" />
+    <InternalsVisibleTo Include="BrokerScope.Mqtt" />
+    <InternalsVisibleTo Include="BrokerScope.Mqtt.Tests" />
+  </ItemGroup>
+
+</Project>

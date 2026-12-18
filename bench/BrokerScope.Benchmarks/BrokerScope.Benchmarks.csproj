@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <NoWarn>$(NoWarn);CA1515;CA1822;CA1707;CA2007;CA1001;CA1303;CA1062</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageReference Include="MQTTnet.Server" Version="5.2.0.1603" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BrokerScope.Core\BrokerScope.Core.csproj" />
+    <ProjectReference Include="..\..\src\BrokerScope.Mqtt\BrokerScope.Mqtt.csproj" />
+  </ItemGroup>
+
+</Project>

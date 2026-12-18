@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BrokerScope.Core/BrokerScope.Core.csproj" />
+    <Project Path="src/BrokerScope.Mqtt/BrokerScope.Mqtt.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BrokerScope.Core.Tests/BrokerScope.Core.Tests.csproj" />
+    <Project Path="tests/BrokerScope.Mqtt.Tests/BrokerScope.Mqtt.Tests.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/BrokerScope.Benchmarks/BrokerScope.Benchmarks.csproj" />
+  </Folder>
+</Solution>

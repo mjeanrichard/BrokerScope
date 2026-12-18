@@ -1,18 +1,25 @@
 # Backlog
 
 ## Current: performance-critical backend
-- [ ] Solution skeleton (Core, Tests w/ coverage gate, Benchmarks)
-- [ ] Core model: pooled payloads, interned topics, connection tag
-- [ ] Topic matching (wildcards, subscription matcher), allocation-free
-- [ ] Ingest pipeline: bounded channel, batching, fan-out
-- [ ] Topic tree model (counts, last message, dirty tracking)
-- [ ] In-memory message window (per-topic N + global cap)
-- [ ] Payload detection (UTF-8 / JSON / binary)
-- [ ] Recording writer + reader: both layouts, rollover, sidecar, disk check
-- [ ] MQTT adapter (MQTTnet): connect/subscribe, user/pass, TLS, 3.1.1/5
-- [ ] Benchmarks + optimization (zero-alloc steady state, ≥100k msg/s, 1M-topic footprint) → BENCHMARKS.md
-- [ ] 100% Core coverage (adapter excluded for now)
-- [ ] Parallel reviews; record findings
+- [x] Solution skeleton (Core, Tests w/ coverage gate, Benchmarks)
+- [x] Core model: pooled payloads, interned topics, connection tag
+- [x] Topic matching (wildcards, subscription matcher), allocation-free
+- [x] Ingest pipeline: bounded channel, batching, fan-out
+- [x] Topic tree model (counts, last message, dirty tracking)
+- [x] In-memory message window (per-topic N + global cap)
+- [x] Payload detection (UTF-8 / JSON / binary)
+- [x] Recording writer + reader: both layouts, rollover, sidecar, disk check
+- [x] MQTT adapter (MQTTnet): connect/subscribe, user/pass, TLS, 3.1.1/5
+- [x] Benchmarks + optimization (zero-alloc steady state, ≥100k msg/s, 1M-topic footprint) → BENCHMARKS.md
+- [x] 100% Core coverage (adapter excluded for now)
+- [x] Parallel reviews; record findings
+- [ ] Fix review findings (REVIEW.md), high severity first
+
+## Performance follow-ups
+- [ ] Payload arena in native memory (no gen2 GCs while the window grows)
+- [ ] Custom allocation-free PUBLISH reader (MQTTnet allocates ~3.3 KB/msg)
+- [ ] Decide Server GC for the app (~25% more receive throughput)
+- [ ] Faster JSON validation (dominates recording CPU)
 
 ## Later
 - [ ] Topic tree view (UI)

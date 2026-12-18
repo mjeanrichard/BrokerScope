@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version (e.g. 1.2.0, 1.2.0-beta.1)
+        description: Version (e.g. 1.2, 1.2.0, 1.2.0-beta.1)
         required: true
       create-release:
         description: Tag v<version> and create a GitHub release (master only)
@@ -32,8 +32,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CREATE: ${{ inputs.create-release }}
         run: |
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid version '$VERSION'"; exit 1
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '$VERSION' (expected e.g. 1.2, 1.2.0 or 1.2.0-beta.1)"; exit 1
           fi
           if [[ "$CREATE" == "true" ]]; then
             if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then

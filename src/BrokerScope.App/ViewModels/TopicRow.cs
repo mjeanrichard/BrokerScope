@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using BrokerScope.App.Formatting;
 using BrokerScope.Core.Tree;
@@ -23,6 +24,10 @@ public sealed partial class TopicRow : ObservableObject
     private long _lastTicks;
     private long _subtreeLastTicks;
     private int _childCount;
+    private long _shownOwnCount;
+    private long _shownSubtreeCount;
+    private long _activeUntil;
+    private bool _applied;
 
     [ObservableProperty]
     private string _countText = "";
@@ -38,6 +43,10 @@ public sealed partial class TopicRow : ObservableObject
 
     [ObservableProperty]
     private bool _showExpanded;
+
+    /// <summary>A message arrived recently (own, or descendants while collapsed).</summary>
+    [ObservableProperty]
+    private bool _isActive;
 
     public TopicRow(TopicTreeViewModel owner, int nodeId, int depth, string name, int previewBytes)
     {
@@ -79,6 +88,17 @@ public sealed partial class TopicRow : ObservableObject
     internal void Apply()
     {
         bool showSubtree = !IsExpanded && _childCount > 0;
+        bool arrived = showSubtree ? _subtreeCount > _shownSubtreeCount : _ownCount > _shownOwnCount;
+        _shownOwnCount = _ownCount;
+        _shownSubtreeCount = _subtreeCount;
+        if (arrived && _applied)
+        {
+            _activeUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
+            IsActive = true;
+            _owner.TrackActive(this);
+        }
+
+        _applied = true;
         string own = _ownCount > 0 ? Format.Count(_ownCount) : "";
         string subtree = showSubtree ? $"({Format.Count(_subtreeCount)})" : "";
         CountText = own.Length > 0 && subtree.Length > 0 ? $"{own} {subtree}" : own + subtree;
@@ -88,6 +108,24 @@ public sealed partial class TopicRow : ObservableObject
         ShowExpanded = IsExpanded;
     }
 
+    /// <summary>Clears the activity flag once its time is up; returns true when cleared.</summary>
+    internal bool ExpireActivity(long now)
+    {
+        if (now < _activeUntil)
+        {
+            return false;
+        }
+
+        IsActive = false;
+        return true;
+    }
+
     [RelayCommand]
     private void Toggle() => _owner.Toggle(this);
+
+    [RelayCommand]
+    private void ClearMessages() => _owner.ClearMessages(this, includeDescendants: false);
+
+    [RelayCommand]
+    private void ClearSubtreeMessages() => _owner.ClearMessages(this, includeDescendants: true);
 }

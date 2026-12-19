@@ -136,6 +136,37 @@ public sealed class TopicTree
         }
     }
 
+    /// <summary>
+    /// Forgets the messages recorded on one node (not its descendants): resets its
+    /// counts and preview and subtracts them from its ancestors.
+    /// </summary>
+    public void ClearMessages(int nodeId)
+    {
+        ref Node node = ref _nodes[nodeId];
+        long cleared = node.OwnCount;
+        if (cleared == 0)
+        {
+            return;
+        }
+
+        TopicCount--;
+        node.OwnCount = 0;
+        node.LastTicks = 0;
+        node.LastPayloadLength = 0;
+        node.PreviewLength = 0;
+
+        for (int id = nodeId; id != None; id = _nodes[id].Parent)
+        {
+            ref Node n = ref _nodes[id];
+            n.SubtreeCount -= cleared;
+            if (!n.Changed)
+            {
+                n.Changed = true;
+                _changed.Add(id);
+            }
+        }
+    }
+
     /// <summary>Moves ids of nodes changed since the last drain into <paramref name="target"/>.</summary>
     public void DrainChanges(List<int> target)
     {

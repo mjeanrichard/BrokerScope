@@ -36,7 +36,6 @@
 ## Later
 - [ ] Payload display: manual Text/JSON/Hex override, JSON highlighting, "show more" for large payloads
 - [ ] Show MQTT 5 properties
-- [ ] Tree activity indicator
 - [ ] Tree filter (text/wildcard)
 - [ ] Message list filter (payload text, QoS, retain)
 - [ ] Basic publish (separate tab)

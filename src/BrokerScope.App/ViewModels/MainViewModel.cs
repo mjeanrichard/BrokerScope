@@ -35,6 +35,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
         };
 
+        Tree.MessagesCleared += (_, _) =>
+        {
+            Details.Reload();
+            Refresh();
+        };
+
         Connection.Connected += (_, _) => PageIndex = 0;
         _timer = new DispatcherTimer(s_refreshInterval, DispatcherPriority.Background, (_, _) => Refresh());
         _timer.Start();

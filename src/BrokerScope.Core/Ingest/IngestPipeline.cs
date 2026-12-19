@@ -89,6 +89,34 @@ public sealed class IngestPipeline : IDisposable
         }
     }
 
+    /// <summary>
+    /// Removes the messages of a node, and optionally of all its descendants, from
+    /// the tree statistics and the in-memory window.
+    /// </summary>
+    public void ClearMessages(int nodeId, bool includeDescendants)
+    {
+        lock (SyncRoot)
+        {
+            Stack<int> pending = new Stack<int>();
+            pending.Push(nodeId);
+            while (pending.Count > 0)
+            {
+                int id = pending.Pop();
+                Tree.ClearMessages(id);
+                Window.ClearTopic(id);
+                if (!includeDescendants)
+                {
+                    continue;
+                }
+
+                for (int child = Tree.GetFirstChild(id); child != TopicTree.None; child = Tree.GetNextSibling(child))
+                {
+                    pending.Push(child);
+                }
+            }
+        }
+    }
+
     /// <summary>Starts the consumer thread.</summary>
     public void Start()
     {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using BrokerScope.Core.Ingest;
 using BrokerScope.Core.Tree;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -24,6 +25,7 @@ public sealed partial class TopicTreeViewModel : ObservableObject
     private readonly List<TopicRow> _dirty = [];
     private readonly Dictionary<TopicRow, List<TopicRow>> _pendingChildren = [];
     private readonly List<TopicRow> _pendingRoots = [];
+    private readonly HashSet<TopicRow> _active = [];
 
     [ObservableProperty]
     private TopicRow? _selectedRow;
@@ -99,7 +101,15 @@ public sealed partial class TopicTreeViewModel : ObservableObject
         }
 
         _dirty.Clear();
+
+        if (_active.Count > 0)
+        {
+            long now = Stopwatch.GetTimestamp();
+            _active.RemoveWhere(row => row.ExpireActivity(now));
+        }
     }
+
+    internal void TrackActive(TopicRow row) => _active.Add(row);
 
     public void Toggle(TopicRow row)
     {
@@ -170,6 +180,17 @@ public sealed partial class TopicTreeViewModel : ObservableObject
         {
             SelectedRow = row;
         }
+    }
+
+    /// <summary>Raised after messages were cleared, so dependent views can reload.</summary>
+    public event EventHandler? MessagesCleared;
+
+    /// <summary>Clears the messages of a node, optionally including all its descendants.</summary>
+    public void ClearMessages(TopicRow row, bool includeDescendants)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        _pipeline.ClearMessages(row.NodeId, includeDescendants);
+        MessagesCleared?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Selects the parent row of the selected row.</summary>

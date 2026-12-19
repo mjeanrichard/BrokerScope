@@ -83,6 +83,15 @@ public sealed partial class DetailsViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>Reloads the message list of the current node (after messages were removed).</summary>
+    public void Reload()
+    {
+        if (_nodeId != TopicTree.None)
+        {
+            Select(_nodeId);
+        }
+    }
+
     /// <summary>Copies new messages of the selected topic; call under the pipeline lock.</summary>
     internal void Capture()
     {
@@ -123,7 +132,7 @@ public sealed partial class DetailsViewModel : ObservableObject
             _oldestSequence = Math.Min(_oldestSequence, message.Sequence);
             if (message.Sequence > _lastSequence)
             {
-                _added.Add(new MessageItem(message.Sequence, message.TimestampTicks, message.Qos, message.Retain, message.Payload.ToArray()));
+                _added.Add(new MessageItem(message.Sequence, message.TimestampTicks, message.Qos, message.Retain, message.Payload.ToArray(), message.Properties));
                 _lastSequence = message.Sequence;
             }
         }
@@ -150,7 +159,7 @@ public sealed partial class DetailsViewModel : ObservableObject
 
             newest = Math.Max(newest, message.Sequence);
             string label = tree.GetPathSpan(message.TopicId)[_labelStart..].ToString();
-            _added.Add(new MessageItem(message.Sequence, message.TimestampTicks, message.Qos, message.Retain, message.Payload.ToArray(), label));
+            _added.Add(new MessageItem(message.Sequence, message.TimestampTicks, message.Qos, message.Retain, message.Payload.ToArray(), message.Properties, label));
         }
 
         _added.Reverse(); // Apply expects oldest first

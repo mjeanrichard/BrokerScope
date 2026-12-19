@@ -88,12 +88,19 @@
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:TopicRow">
                   <Grid ColumnDefinitions="5*,4*,72" Background="Transparent">
+                    <Grid.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Clear messages" Command="{Binding ClearMessagesCommand}" />
+                        <MenuItem Header="Clear node and all descendants" Command="{Binding ClearSubtreeMessagesCommand}" />
+                      </ContextMenu>
+                    </Grid.ContextMenu>
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="{Binding Indent}" Spacing="4" ClipToBounds="True">
                       <Panel Width="20" Height="20" VerticalAlignment="Center">
                         <Button Classes="ghost" Padding="0" Width="20" Height="20" Command="{Binding ToggleCommand}" IsVisible="{Binding CanExpand}">
                           <Path Classes="icon chevron" Classes.expanded="{Binding ShowExpanded}" Data="{StaticResource IconChevron}" />
                         </Button>
                       </Panel>
+                      <Ellipse Classes="dot activity" Classes.active="{Binding IsActive}" Fill="{DynamicResource OkBrush}" />
                       <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                       <Border Classes="badge" Margin="4,0,0,0"
                               IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -135,6 +142,19 @@
                     <TextBlock Text="{Binding ShownMessage.TopicLabel, FallbackValue=''}" FontFamily="{StaticResource Mono}" />
                   </Border>
                 </WrapPanel>
+                <ItemsControl ItemsSource="{Binding ShownMessage.UserProperties}"
+                              IsVisible="{Binding ShownMessage.HasUserProperties, FallbackValue=False}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel ItemSpacing="6" LineSpacing="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:UserProperty">
+                      <Border Classes="chip"><TextBlock Text="{Binding Text}" FontFamily="{StaticResource Mono}" /></Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
                 <TextBlock Classes="muted" Text="No messages on this topic in memory." IsVisible="{Binding !HasMessage}" />
               </StackPanel>
 

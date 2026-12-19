@@ -2,6 +2,7 @@ using System.Buffers;
 using BrokerScope.Core.Ingest;
 using BrokerScope.Core.Recording;
 using BrokerScope.Core.Topics;
+using BrokerScope.Core.Tree;
 using BrokerScope.Core.Window;
 using Microsoft.Extensions.Time.Testing;
 
@@ -234,6 +235,37 @@ public class IngestPipelineTests
         producer.TryWrite("z", 0, false, [], "6"u8);
         pipeline.ProcessAvailable();
         Assert.Equal([0UL, 1UL], sink.Messages.Skip(4).Select(m => m.Mask));
+    }
+
+    [Fact]
+    public void ClearMessages_removes_node_and_optionally_descendants()
+    {
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("c");
+        producer.TryWrite("a", 0, false, [], "1"u8);
+        producer.TryWrite("a/b", 0, false, [], "2"u8);
+        producer.TryWrite("a/b", 0, false, [], "3"u8);
+        producer.TryWrite("a/b/c", 0, false, [], "4"u8);
+        pipeline.ProcessAvailable();
+        TopicTree tree = pipeline.Tree;
+        int a = tree.Find(0, "a");
+        int b = tree.Find(0, "a/b");
+        int c = tree.Find(0, "a/b/c");
+
+        pipeline.ClearMessages(b, includeDescendants: false);
+        Assert.Equal(0, tree.GetOwnCount(b));
+        Assert.Equal(1, tree.GetSubtreeCount(b));
+        Assert.Equal(2, tree.GetSubtreeCount(a));
+        Assert.Equal(0, pipeline.Window.GetTopicCount(b));
+        Assert.Equal(2, pipeline.Window.Count);
+        Assert.Equal(0, tree.GetPreview(b).Length);
+
+        pipeline.ClearMessages(a, includeDescendants: true);
+        Assert.Equal(0, tree.GetSubtreeCount(a));
+        Assert.Equal(0, tree.GetSubtreeCount(tree.GetRoot(0)));
+        Assert.Equal(0, tree.GetOwnCount(c));
+        Assert.Equal(0, tree.TopicCount);
+        Assert.Equal(0, pipeline.Window.Count);
     }
 
     [Fact]

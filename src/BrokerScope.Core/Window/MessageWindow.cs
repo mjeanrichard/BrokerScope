@@ -151,6 +151,18 @@ public sealed class MessageWindow
         EvictedCount = evicted;
     }
 
+    /// <summary>Removes all messages of one topic (not counted as evictions).</summary>
+    public void ClearTopic(int topicId)
+    {
+        long evicted = EvictedCount;
+        while (GetTopicCount(topicId) > 0)
+        {
+            RemoveOldestOfTopic(topicId);
+        }
+
+        EvictedCount = evicted;
+    }
+
     private MessageView CreateView(int index)
     {
         ref Slot slot = ref _slots[index];

@@ -50,6 +50,7 @@
       <StreamGeometry x:Key="IconPlug">M12 22v-5 M9 8V2 M15 8V2 M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z</StreamGeometry>
       <StreamGeometry x:Key="IconRss">M4 11a9 9 0 0 1 9 9 M4 4a16 16 0 0 1 16 16 M5 18.5a0.5 0.5 0 1 0 0.01 0</StreamGeometry>
       <StreamGeometry x:Key="IconRecord">M12 3a9 9 0 1 0 0.01 0Z M12 8a4 4 0 1 0 0.01 0Z</StreamGeometry>
+      <StreamGeometry x:Key="IconSend">M22 2L11 13 M22 2l-7 20-4-9-9-4Z</StreamGeometry>
       <StreamGeometry x:Key="IconChevron">M9 6l6 6-6 6</StreamGeometry>
       <StreamGeometry x:Key="IconX">M6 6l12 12 M18 6L6 18</StreamGeometry>
       <StreamGeometry x:Key="IconPlus">M12 5v14 M5 12h14</StreamGeometry>

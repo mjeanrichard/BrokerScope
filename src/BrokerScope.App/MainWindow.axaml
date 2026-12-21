@@ -46,6 +46,12 @@
               <TextBlock Classes="railLabel" Text="Recording" />
             </StackPanel>
           </ListBoxItem>
+          <ListBoxItem ToolTip.Tip="Publish a message">
+            <StackPanel>
+              <Path Classes="icon" Data="{StaticResource IconSend}" />
+              <TextBlock Classes="railLabel" Text="Publish" />
+            </StackPanel>
+          </ListBoxItem>
         </ListBox>
       </DockPanel>
     </Border>
@@ -101,7 +107,9 @@
                         </Button>
                       </Panel>
                       <Ellipse Classes="dot activity" Classes.active="{Binding IsActive}" Fill="{DynamicResource OkBrush}" />
-                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center"
+                                 Classes.italic="{Binding IsEmptyName}" Classes.faint="{Binding IsEmptyName}"
+                                 ToolTip.Tip="Empty topic level (e.g. from a leading or double slash)" />
                       <Border Classes="badge" Margin="4,0,0,0"
                               IsVisible="{Binding CountText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Text="{Binding CountText}" />
@@ -133,28 +141,49 @@
               <StackPanel Grid.Row="0" Margin="18,14,18,12" Spacing="10">
                 <SelectableTextBlock Text="{Binding Topic}" FontFamily="{StaticResource Mono}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <WrapPanel ItemSpacing="6" LineSpacing="6" IsVisible="{Binding HasMessage}">
-                  <Border Classes="chip"><TextBlock Text="{Binding ShownMessage.TimeText, FallbackValue=''}" /></Border>
-                  <Border Classes="chip"><TextBlock Text="{Binding ShownMessage.Qos, StringFormat='QoS {0}', FallbackValue=''}" /></Border>
-                  <Border Classes="chip" IsVisible="{Binding ShownMessage.Retain, FallbackValue=False}"><TextBlock Text="Retained" /></Border>
-                  <Border Classes="chip"><TextBlock Text="{Binding SizeText}" /></Border>
-                  <Border Classes="chip"><TextBlock Text="{Binding KindText}" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding ShownMessage.TimeText, StringFormat='Time: {0}', FallbackValue=''}" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding ShownMessage.Qos, StringFormat='QoS: {0}', FallbackValue=''}" /></Border>
+                  <Border Classes="chip" IsVisible="{Binding ShownMessage.Retain, FallbackValue=False}"><TextBlock Text="Retain: yes" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding SizeText, StringFormat='Size: {0}'}" /></Border>
+                  <Border Classes="chip"><TextBlock Text="{Binding KindText, StringFormat='Format: {0}'}" /></Border>
                   <Border Classes="chip" IsVisible="{Binding ShownMessage.TopicLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
-                    <TextBlock Text="{Binding ShownMessage.TopicLabel, FallbackValue=''}" FontFamily="{StaticResource Mono}" />
+                    <TextBlock Text="{Binding ShownMessage.TopicLabel, StringFormat='Topic: {0}', FallbackValue=''}" FontFamily="{StaticResource Mono}" />
                   </Border>
                 </WrapPanel>
-                <ItemsControl ItemsSource="{Binding ShownMessage.UserProperties}"
-                              IsVisible="{Binding ShownMessage.HasUserProperties, FallbackValue=False}">
+                <ItemsControl ItemsSource="{Binding ShownMessage.StandardProperties}"
+                              IsVisible="{Binding ShownMessage.HasStandardProperties, FallbackValue=False}">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                       <WrapPanel ItemSpacing="6" LineSpacing="6" />
                     </ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:UserProperty">
+                    <DataTemplate x:DataType="vm:MessageProperty">
                       <Border Classes="chip"><TextBlock Text="{Binding Text}" FontFamily="{StaticResource Mono}" /></Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <!-- User properties table; values are selectable for copying -->
+                <Border Classes="code" Padding="10,6" IsVisible="{Binding ShownMessage.HasUserProperties, FallbackValue=False}">
+                  <StackPanel Spacing="4">
+                    <Grid ColumnDefinitions="160,*">
+                      <TextBlock Grid.Column="0" Classes="caption" Text="USER PROPERTY" />
+                      <TextBlock Grid.Column="1" Classes="caption" Text="VALUE" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding ShownMessage.UserProperties}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MessageProperty">
+                          <Grid ColumnDefinitions="160,*">
+                            <SelectableTextBlock Grid.Column="0" Text="{Binding Name}" FontFamily="{StaticResource Mono}" FontSize="12"
+                                                 Classes="muted" TextTrimming="CharacterEllipsis" />
+                            <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" FontFamily="{StaticResource Mono}" FontSize="12"
+                                                 TextWrapping="Wrap" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
                 <TextBlock Classes="muted" Text="No messages on this topic in memory." IsVisible="{Binding !HasMessage}" />
               </StackPanel>
 
@@ -434,6 +463,87 @@
               <SelectableTextBlock FontFamily="{StaticResource Mono}" Foreground="{DynamicResource MutedFg}" FontSize="12" Text="{Binding Target}" TextWrapping="Wrap"
                                    IsVisible="{Binding Target, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ============ Publish ============ -->
+      <ScrollViewer IsVisible="{Binding IsPublishPage}">
+        <StackPanel Margin="40,36" Width="560" HorizontalAlignment="Left" Spacing="20"
+                    DataContext="{Binding Publish}" x:DataType="vm:PublishViewModel">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="title" Text="Publish" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Send a message on the current connection. Independent of monitoring and recording." />
+          </StackPanel>
+
+          <Border Classes="card">
+            <StackPanel Spacing="16">
+              <StackPanel Spacing="16" IsEnabled="{Binding !IsPublishing}">
+                <StackPanel>
+                  <TextBlock Classes="field" Text="Topic" />
+                  <TextBox Text="{Binding Topic}" Classes="mono" PlaceholderText="site/line1/command" />
+                </StackPanel>
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="16">
+                      <RadioButton GroupName="payloadMode" IsChecked="{Binding !IsHex}" Content="Text" />
+                      <RadioButton GroupName="payloadMode" IsChecked="{Binding IsHex}" Content="Hex" />
+                    </StackPanel>
+                    <TextBlock Classes="field" Text="Payload" VerticalAlignment="Center" />
+                  </DockPanel>
+                  <TextBox Text="{Binding Payload}" Classes="mono" AcceptsReturn="True" TextWrapping="Wrap"
+                           MinHeight="120" MaxHeight="300" FontSize="12" VerticalContentAlignment="Top" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="24">
+                  <StackPanel>
+                    <TextBlock Classes="field" Text="QoS" />
+                    <ComboBox SelectedIndex="{Binding Qos}" Width="90">
+                      <ComboBoxItem Content="0" />
+                      <ComboBoxItem Content="1" />
+                      <ComboBoxItem Content="2" />
+                    </ComboBox>
+                  </StackPanel>
+                  <CheckBox IsChecked="{Binding Retain}" Content="Retain" VerticalAlignment="Bottom" />
+                </StackPanel>
+
+                <TextBlock Classes="caption" Text="MQTT 5 PROPERTIES (IGNORED ON 3.1.1)" Margin="0,4,0,-8" />
+                <Grid ColumnDefinitions="*,12,*">
+                  <StackPanel Grid.Column="0">
+                    <TextBlock Classes="field" Text="Content type" />
+                    <TextBox Text="{Binding ContentType}" PlaceholderText="application/json" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Classes="field" Text="Message expiry (s)" />
+                    <TextBox Text="{Binding Expiry}" PlaceholderText="No expiry" />
+                  </StackPanel>
+                </Grid>
+                <Grid ColumnDefinitions="*,12,*">
+                  <StackPanel Grid.Column="0">
+                    <TextBlock Classes="field" Text="Response topic" />
+                    <TextBox Text="{Binding ResponseTopic}" Classes="mono" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Classes="field" Text="Correlation data (text)" />
+                    <TextBox Text="{Binding CorrelationData}" />
+                  </StackPanel>
+                </Grid>
+                <StackPanel>
+                  <TextBlock Classes="field" Text="User properties (name=value, one per line)" />
+                  <TextBox Text="{Binding UserProperties}" Classes="mono" AcceptsReturn="True" MinHeight="64" FontSize="12"
+                           VerticalContentAlignment="Top" />
+                </StackPanel>
+              </StackPanel>
+
+              <Border Height="1" Background="{DynamicResource CardBorder}" Margin="-20,0" />
+
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Classes="muted" Text="{Binding Status}" />
+                <Button Classes="accent" Content="Publish" Command="{Binding PublishCommand}" HorizontalAlignment="Right" />
+              </DockPanel>
+              <TextBlock Classes="muted" Text="Connect to a broker first." IsVisible="{Binding !IsConnected}" />
+              <TextBlock Classes="error" TextWrapping="Wrap" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Border>
         </StackPanel>

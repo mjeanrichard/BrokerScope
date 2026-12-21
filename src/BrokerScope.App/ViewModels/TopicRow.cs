@@ -64,6 +64,11 @@ public sealed partial class TopicRow : ObservableObject
 
     public string Name { get; }
 
+    /// <summary>Name shown in the tree; an empty level (leading, trailing or double slash) gets a placeholder.</summary>
+    public string DisplayName => Name.Length == 0 ? "(empty)" : Name;
+
+    public bool IsEmptyName => Name.Length == 0;
+
     public Thickness Indent { get; }
 
     public bool IsExpanded { get; internal set; }
@@ -93,7 +98,7 @@ public sealed partial class TopicRow : ObservableObject
         _shownSubtreeCount = _subtreeCount;
         if (arrived && _applied)
         {
-            _activeUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
+            _activeUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 3 / 10;
             IsActive = true;
             _owner.TrackActive(this);
         }

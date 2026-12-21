@@ -1,11 +1,12 @@
+using System.Globalization;
 using System.Text;
 using BrokerScope.App.Formatting;
 using BrokerScope.Core.Messages;
 
 namespace BrokerScope.App.ViewModels;
 
-/// <summary>An MQTT 5 user property of a message.</summary>
-public sealed record UserProperty(string Name, string Value)
+/// <summary>An MQTT 5 property of a message (standard or user), already formatted for display.</summary>
+public sealed record MessageProperty(string Name, string Value, bool IsUser = false)
 {
     public string Text => $"{Name}: {Value}";
 }
@@ -18,7 +19,7 @@ public sealed class MessageItem
     public MessageItem(long sequence, long timestampTicks, byte qos, bool retain, byte[] payload, ReadOnlySpan<byte> properties, string? topicLabel = null)
     {
         ArgumentNullException.ThrowIfNull(payload);
-        UserProperties = ReadUserProperties(properties);
+        Properties = ReadProperties(properties);
         Sequence = sequence;
         TimestampTicks = timestampTicks;
         Qos = qos;
@@ -49,27 +50,73 @@ public sealed class MessageItem
 
     public string Preview { get; }
 
-    public IReadOnlyList<UserProperty> UserProperties { get; }
+    public IReadOnlyList<MessageProperty> Properties { get; }
 
-    public bool HasUserProperties => UserProperties.Count > 0;
+    /// <summary>Standard MQTT 5 properties, shown as badges.</summary>
+    public IReadOnlyList<MessageProperty> StandardProperties => [.. Properties.Where(p => !p.IsUser)];
 
-    private static UserProperty[] ReadUserProperties(ReadOnlySpan<byte> blob)
+    /// <summary>User properties, shown as a table.</summary>
+    public IReadOnlyList<MessageProperty> UserProperties => [.. Properties.Where(p => p.IsUser)];
+
+    public bool HasStandardProperties => Properties.Any(p => !p.IsUser);
+
+    public bool HasUserProperties => Properties.Any(p => p.IsUser);
+
+    private static MessageProperty[] ReadProperties(ReadOnlySpan<byte> blob)
     {
         if (blob.IsEmpty)
         {
             return [];
         }
 
-        List<UserProperty> list = [];
+        List<MessageProperty> list = [];
         MessagePropertyReader reader = new MessagePropertyReader(blob);
         while (reader.MoveNext())
         {
-            if (reader.Kind == MessagePropertyKind.UserProperty)
+            switch (reader.Kind)
             {
-                list.Add(new UserProperty(Encoding.UTF8.GetString(reader.Name), Encoding.UTF8.GetString(reader.Value)));
+                case MessagePropertyKind.ContentType:
+                    list.Add(new MessageProperty("Content type", Encoding.UTF8.GetString(reader.Value)));
+                    break;
+                case MessagePropertyKind.ResponseTopic:
+                    list.Add(new MessageProperty("Response topic", Encoding.UTF8.GetString(reader.Value)));
+                    break;
+                case MessagePropertyKind.CorrelationData:
+                    list.Add(new MessageProperty("Correlation data", FormatBytes(reader.Value)));
+                    break;
+                case MessagePropertyKind.MessageExpiryInterval:
+                    list.Add(new MessageProperty("Expiry", $"{reader.UInt32Value} s"));
+                    break;
+                case MessagePropertyKind.PayloadFormatIndicator:
+                    list.Add(new MessageProperty("Payload format", reader.UInt32Value == 1 ? "UTF-8" : "unspecified"));
+                    break;
+                case MessagePropertyKind.SubscriptionIdentifier:
+                    list.Add(new MessageProperty("Subscription id", reader.UInt32Value.ToString(CultureInfo.InvariantCulture)));
+                    break;
+                case MessagePropertyKind.UserProperty:
+                    list.Add(new MessageProperty(Encoding.UTF8.GetString(reader.Name), Encoding.UTF8.GetString(reader.Value), true));
+                    break;
             }
         }
 
         return [.. list];
+    }
+
+    /// <summary>UTF-8 text when valid and printable, otherwise hex.</summary>
+    private static string FormatBytes(ReadOnlySpan<byte> value)
+    {
+        try
+        {
+            string text = new UTF8Encoding(false, true).GetString(value);
+            if (!text.Any(char.IsControl))
+            {
+                return text;
+            }
+        }
+        catch (DecoderFallbackException)
+        {
+        }
+
+        return Convert.ToHexString(value);
     }
 }

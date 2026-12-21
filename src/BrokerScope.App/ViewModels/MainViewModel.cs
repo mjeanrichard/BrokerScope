@@ -14,9 +14,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _timer;
     private bool _disposed;
 
-    /// <summary>0 = Monitor, 1 = Connection, 2 = Subscriptions, 3 = Recording.</summary>
+    /// <summary>0 = Monitor, 1 = Connection, 2 = Subscriptions, 3 = Recording, 4 = Publish.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMonitorPage), nameof(IsConnectionPage), nameof(IsSubscriptionsPage), nameof(IsRecordingPage))]
+    [NotifyPropertyChangedFor(nameof(IsMonitorPage), nameof(IsConnectionPage), nameof(IsSubscriptionsPage), nameof(IsRecordingPage), nameof(IsPublishPage))]
     private int _pageIndex = 1;
 
     public MainViewModel()
@@ -24,6 +24,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Subscriptions = new SubscriptionsViewModel(_session, _settings);
         Connection = new ConnectionViewModel(_session, _settings, () => [.. Subscriptions.EnabledFilters]);
         Recording = new RecordingViewModel(_session, _settings);
+        Publish = new PublishViewModel(_session, Connection);
         Tree = new TopicTreeViewModel(_session.Pipeline);
         Details = new DetailsViewModel(_session.Pipeline);
         Status = new StatusViewModel(_session);
@@ -54,11 +55,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public bool IsRecordingPage => PageIndex == 3;
 
+    public bool IsPublishPage => PageIndex == 4;
+
     public ConnectionViewModel Connection { get; }
 
     public SubscriptionsViewModel Subscriptions { get; }
 
     public RecordingViewModel Recording { get; }
+
+    public PublishViewModel Publish { get; }
 
     public TopicTreeViewModel Tree { get; }
 

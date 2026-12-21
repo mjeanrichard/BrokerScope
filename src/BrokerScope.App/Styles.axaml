@@ -74,6 +74,9 @@
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Foreground" Value="{DynamicResource MutedFg}" />
   </Style>
+  <Style Selector="TextBlock.italic">
+    <Setter Property="FontStyle" Value="Italic" />
+  </Style>
   <Style Selector="Border.code">
     <Setter Property="Background" Value="{DynamicResource CodeBg}" />
     <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}" />
@@ -189,7 +192,7 @@
     <Setter Property="Opacity" Value="0" />
     <Setter Property="Transitions">
       <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.5" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
       </Transitions>
     </Setter>
   </Style>

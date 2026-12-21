@@ -188,6 +188,47 @@ public sealed class BrokerConnectionTests : IAsyncLifetime
         Assert.Equal(0, buffer.WrittenCount);
     }
 
+    [Theory]
+    [InlineData(MqttVersion.V500)]
+    [InlineData(MqttVersion.V311)]
+    public async Task Publishes_messages_with_properties(MqttVersion version)
+    {
+        using IngestPipeline pipeline = new IngestPipeline();
+        IngestProducer producer = pipeline.AddConnection("local");
+        await using BrokerConnection connection = new BrokerConnection(producer, new BrokerConnectionOptions
+        {
+            Host = "127.0.0.1",
+            Port = _port,
+            ProtocolVersion = version,
+            ClientId = "publisher-" + version,
+        });
+        await connection.ConnectAsync();
+        await connection.SubscribeAsync(["pub/#"]);
+
+        await connection.PublishAsync(new PublishRequest
+        {
+            Topic = "pub/a",
+            Payload = "hello"u8.ToArray(),
+            Qos = 1,
+            Retain = true,
+            PayloadIsUtf8 = true,
+            ContentType = "text/plain",
+            ResponseTopic = "pub/reply",
+            CorrelationData = [1, 2],
+            MessageExpiryInterval = 60,
+            UserProperties = [new("k", "v")],
+        });
+        await WaitForAsync(() => producer.ReceivedCount >= 1);
+        pipeline.ProcessAvailable();
+
+        int node = pipeline.Tree.Find(0, "pub/a");
+        Assert.True(pipeline.Window.TryGetLatest(node, out MessageView message));
+        Assert.Equal("hello", Encoding.UTF8.GetString(message.Payload));
+        Assert.Equal(1, message.Qos);
+        Assert.Equal(version == MqttVersion.V500, message.Properties.Length > 0);
+    }
+
+
     private async Task PublishAsync(params MqttApplicationMessage[] messages)
     {
         using IMqttClient client = new MqttClientFactory().CreateMqttClient();

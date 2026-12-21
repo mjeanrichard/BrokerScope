@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Net;
+using System.Text;
 using BrokerScope.Core.Ingest;
 using BrokerScope.Core.Memory;
 using BrokerScope.Core.Messages;
@@ -173,6 +175,59 @@ public sealed class BrokerConnection : IAsyncDisposable
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Publishes on this connection's client. Independent of the ingest pipeline,
+    /// so it never blocks receiving or recording.
+    /// </summary>
+    public async Task PublishAsync(PublishRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        MqttApplicationMessageBuilder builder = new MqttApplicationMessageBuilder()
+            .WithTopic(request.Topic)
+            .WithPayload(new ReadOnlySequence<byte>(request.Payload))
+            .WithQualityOfServiceLevel((MqttQualityOfServiceLevel)request.Qos)
+            .WithRetainFlag(request.Retain);
+
+        if (_options.ProtocolVersion == MqttVersion.V500)
+        {
+            if (!string.IsNullOrEmpty(request.ContentType))
+            {
+                builder.WithContentType(request.ContentType);
+            }
+
+            if (!string.IsNullOrEmpty(request.ResponseTopic))
+            {
+                builder.WithResponseTopic(request.ResponseTopic);
+            }
+
+            if (request.CorrelationData is { Length: > 0 })
+            {
+                builder.WithCorrelationData(request.CorrelationData);
+            }
+
+            if (request.MessageExpiryInterval != 0)
+            {
+                builder.WithMessageExpiryInterval(request.MessageExpiryInterval);
+            }
+
+            if (request.PayloadIsUtf8)
+            {
+                builder.WithPayloadFormatIndicator(MqttPayloadFormatIndicator.CharacterData);
+            }
+
+            foreach (KeyValuePair<string, string> property in request.UserProperties)
+            {
+                builder.WithUserProperty(property.Key, Encoding.UTF8.GetBytes(property.Value));
+            }
+        }
+
+        MqttClientPublishResult result = await _client.PublishAsync(builder.Build(), cancellationToken).ConfigureAwait(false);
+        if (!result.IsSuccess)
+        {
+            throw new InvalidOperationException($"Publish failed: {result.ReasonCode} {result.ReasonString}".TrimEnd());
         }
     }
 

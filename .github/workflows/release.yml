@@ -6,10 +6,6 @@ on:
       version:
         description: Version (e.g. 1.2.0, 1.2.0-beta.1); empty = next version from conventional commits
         required: false
-      create-release:
-        description: Tag v<version> and create a GitHub release (master only)
-        type: boolean
-        default: false
 
 concurrency:
   group: release
@@ -36,12 +32,14 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          CREATE: ${{ inputs.create-release }}
         run: |
+          if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
+            echo "::error::Releases are created from master only"; exit 1
+          fi
           last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
           VERSION="$INPUT_VERSION"
           if [[ -z "$VERSION" ]]; then
-            VERSION=$(git-cliff --bumped-version 2>/dev/null)
+            VERSION=$(git-cliff --bumped-version || true)
             VERSION="${VERSION#v}"
             if [[ -z "$VERSION" ]]; then
               echo "::error::Cannot calculate the next version from tag '$last' (not major.minor.patch?); enter a version"; exit 1
@@ -57,13 +55,8 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "LAST_TAG=$last" >> "$GITHUB_ENV"
-          if [[ "$CREATE" == "true" ]]; then
-            if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
-              echo "::error::Releases are created from master only"; exit 1
-            fi
-            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
-              echo "::error::Tag $TAG already exists"; exit 1
-            fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+            echo "::error::Tag $TAG already exists"; exit 1
           fi
 
       - name: Release notes
@@ -97,7 +90,6 @@ jobs:
           path: dist/
 
       - name: Create tag and release
-        if: inputs.create-release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

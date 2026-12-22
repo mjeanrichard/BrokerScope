@@ -1,17 +1,18 @@
-using System.Collections.ObjectModel;
 using BrokerScope.App.Formatting;
 using BrokerScope.Core.Ingest;
 using BrokerScope.Core.Messages;
 using BrokerScope.Core.Tree;
 using BrokerScope.Core.Window;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace BrokerScope.App.ViewModels;
 
 /// <summary>
 /// Details of the selected topic: its messages still in the window (newest
 /// first), optionally including descendants, and the selected (default:
-/// newest) message's payload.
+/// newest) message's payload. While a message is selected the list is paused:
+/// new messages are held back until the selection is cleared.
 /// </summary>
 public sealed partial class DetailsViewModel : ObservableObject
 {
@@ -20,6 +21,7 @@ public sealed partial class DetailsViewModel : ObservableObject
 
     private readonly IngestPipeline _pipeline;
     private readonly List<MessageItem> _added = [];
+    private readonly List<MessageItem> _pending = [];
     private int _nodeId = TopicTree.None;
     private long _capturedCount = -1;
     private long _lastSequence = -1;
@@ -29,6 +31,7 @@ public sealed partial class DetailsViewModel : ObservableObject
     private int _labelStart;
     private string? _pendingTopic;
     private MessageItem? _shown;
+    private long _pendingCount;
 
     [ObservableProperty]
     private string _topic = "";
@@ -56,6 +59,19 @@ public sealed partial class DetailsViewModel : ObservableObject
     [ObservableProperty]
     private MessageItem? _selectedMessage;
 
+    /// <summary>True while no message is selected: the newest message is shown and the list updates live.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPaused))]
+    private bool _isFollowing = true;
+
+    /// <summary>Messages received while paused (not yet in the list).</summary>
+    [ObservableProperty]
+    private string _pendingText = "";
+
+    /// <summary>User properties table expanded; collapsed by default, kept while browsing messages.</summary>
+    [ObservableProperty]
+    private bool _showUserProperties;
+
     /// <summary>Also list messages of all descendant topics.</summary>
     [ObservableProperty]
     private bool _includeDescendants;
@@ -69,8 +85,10 @@ public sealed partial class DetailsViewModel : ObservableObject
 
     public bool HasSelection => IsTopicSelected;
 
+    public bool IsPaused => !IsFollowing;
+
     /// <summary>Messages of the selected topic, newest first.</summary>
-    public ObservableCollection<MessageItem> Messages { get; } = [];
+    public RowList<MessageItem> Messages { get; } = [];
 
     /// <summary>Switches to another node; the next capture reloads everything.</summary>
     public void Select(int nodeId)
@@ -187,31 +205,65 @@ public sealed partial class DetailsViewModel : ObservableObject
         {
             _reset = false;
             Messages.Clear();
+            _pending.Clear();
+            _pendingCount = 0;
+            PendingText = "";
             SelectedMessage = null;
             _shown = null;
             Topic = _pendingTopic ?? "";
             IsTopicSelected = _nodeId != TopicTree.None;
         }
 
-        // Drop messages evicted from the window, then add new ones on top.
-        while (Messages.Count > 0 && Messages[^1].Sequence < _oldestSequence)
-        {
-            Messages.RemoveAt(Messages.Count - 1);
-        }
-
-        foreach (MessageItem item in _added)
-        {
-            Messages.Insert(0, item);
-        }
-
-        while (Messages.Count > SubtreeLimit)
-        {
-            Messages.RemoveAt(Messages.Count - 1);
-        }
-
+        _pending.AddRange(_added);
+        _pendingCount += _added.Count;
         _added.Clear();
-        ShowMessage(SelectedMessage ?? (Messages.Count > 0 ? Messages[0] : null));
+        if (_pending.Count > SubtreeLimit)
+        {
+            _pending.RemoveRange(0, _pending.Count - SubtreeLimit);
+        }
+
+        if (!IsFollowing)
+        {
+            // Paused: keep the list still so it can be browsed; only report what is waiting.
+            PendingText = _pendingCount == 0 ? "" : $"{_pendingCount:N0} new";
+            return;
+        }
+
+        // Drop messages evicted from the window, then add new ones on top.
+        int keep = Messages.Count;
+        while (keep > 0 && Messages[keep - 1].Sequence < _oldestSequence)
+        {
+            keep--;
+        }
+
+        Messages.RemoveRange(keep, Messages.Count - keep);
+        if (_pending.Count > 0)
+        {
+            _pending.Reverse(); // newest first
+            Messages.InsertRange(0, _pending);
+            _pending.Clear();
+        }
+
+        _pendingCount = 0;
+        PendingText = "";
+        if (Messages.Count > SubtreeLimit)
+        {
+            Messages.RemoveRange(SubtreeLimit, Messages.Count - SubtreeLimit);
+        }
+
+        ShowMessage(Messages.Count > 0 ? Messages[0] : null);
     }
+
+    /// <summary>Clears the selection: shows the newest message and resumes live updates.</summary>
+    [RelayCommand]
+    private void FollowNewest()
+    {
+        SelectedMessage = null;
+        Apply();
+    }
+
+    [RelayCommand]
+    private void ToggleUserProperties() => ShowUserProperties = !ShowUserProperties;
 
     partial void OnIncludeDescendantsChanged(bool value)
     {
@@ -221,7 +273,12 @@ public sealed partial class DetailsViewModel : ObservableObject
         }
     }
 
-    partial void OnSelectedMessageChanged(MessageItem? value) => ShowMessage(value ?? (Messages.Count > 0 ? Messages[0] : null));
+    partial void OnSelectedMessageChanged(MessageItem? value)
+    {
+        // Selecting pauses; clearing the selection (also Ctrl+click) resumes at the next refresh.
+        IsFollowing = value is null;
+        ShowMessage(value ?? (Messages.Count > 0 ? Messages[0] : null));
+    }
 
     private void Refresh()
     {

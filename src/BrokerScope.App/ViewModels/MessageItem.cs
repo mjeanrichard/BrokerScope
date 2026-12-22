@@ -53,10 +53,13 @@ public sealed class MessageItem
     public IReadOnlyList<MessageProperty> Properties { get; }
 
     /// <summary>Standard MQTT 5 properties, shown as badges.</summary>
-    public IReadOnlyList<MessageProperty> StandardProperties => [.. Properties.Where(p => !p.IsUser)];
+    public IReadOnlyList<MessageProperty> StandardProperties => field ??= [.. Properties.Where(p => !p.IsUser)];
 
     /// <summary>User properties, shown as a table.</summary>
-    public IReadOnlyList<MessageProperty> UserProperties => [.. Properties.Where(p => p.IsUser)];
+    public IReadOnlyList<MessageProperty> UserProperties => field ??= [.. Properties.Where(p => p.IsUser)];
+
+    /// <summary>Header of the collapsible user properties table.</summary>
+    public string UserPropertiesHeader => $"USER PROPERTIES ({UserProperties.Count})";
 
     public bool HasStandardProperties => Properties.Any(p => !p.IsUser);
 

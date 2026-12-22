@@ -102,7 +102,7 @@
                     </Grid.ContextMenu>
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="{Binding Indent}" Spacing="4" ClipToBounds="True">
                       <Panel Width="20" Height="20" VerticalAlignment="Center">
-                        <Button Classes="ghost" Padding="0" Width="20" Height="20" Command="{Binding ToggleCommand}" IsVisible="{Binding CanExpand}">
+                        <Button Classes="ghost" Padding="0" Width="20" Height="20" Command="{Binding ToggleCommand}" IsVisible="{Binding CanExpand}" Focusable="False">
                           <Path Classes="icon chevron" Classes.expanded="{Binding ShowExpanded}" Data="{StaticResource IconChevron}" />
                         </Button>
                       </Panel>
@@ -130,6 +130,9 @@
 
         <!-- Details -->
         <Border Grid.Column="2" Classes="card" Padding="0" DataContext="{Binding Details}" x:DataType="vm:DetailsViewModel">
+          <Border.KeyBindings>
+            <KeyBinding Gesture="Escape" Command="{Binding FollowNewestCommand}" />
+          </Border.KeyBindings>
           <Panel>
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" IsVisible="{Binding !HasSelection}">
               <Path Classes="icon" Data="{StaticResource IconTree}" Width="32" Height="32" Stroke="{DynamicResource FaintFg}" HorizontalAlignment="Center" />
@@ -163,9 +166,17 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <!-- User properties table; values are selectable for copying -->
-                <Border Classes="code" Padding="10,6" IsVisible="{Binding ShownMessage.HasUserProperties, FallbackValue=False}">
+                <!-- User properties table (collapsible, collapsed by default); values are selectable for copying -->
+                <Border Classes="code" Padding="4" IsVisible="{Binding ShownMessage.HasUserProperties, FallbackValue=False}">
                   <StackPanel Spacing="4">
+                    <Button Classes="ghost disclosure" Command="{Binding ToggleUserPropertiesCommand}"
+                            ToolTip.Tip="Show or hide the user properties">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Classes="icon chevron" Classes.expanded="{Binding ShowUserProperties}" Data="{StaticResource IconChevron}" />
+                        <TextBlock Classes="caption" Text="{Binding ShownMessage.UserPropertiesHeader, FallbackValue=''}" />
+                      </StackPanel>
+                    </Button>
+                    <StackPanel Spacing="4" Margin="20,0,6,4" IsVisible="{Binding ShowUserProperties}">
                     <Grid ColumnDefinitions="160,*">
                       <TextBlock Grid.Column="0" Classes="caption" Text="USER PROPERTY" />
                       <TextBlock Grid.Column="1" Classes="caption" Text="VALUE" />
@@ -182,6 +193,7 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </StackPanel>
                   </StackPanel>
                 </Border>
                 <TextBlock Classes="muted" Text="No messages on this topic in memory." IsVisible="{Binding !HasMessage}" />
@@ -197,15 +209,31 @@
 
               <!-- Message list -->
               <StackPanel Grid.Row="2" Margin="24,10,24,6" Spacing="4">
-                <CheckBox IsChecked="{Binding IncludeDescendants}" Content="Include subtopics" HorizontalAlignment="Right"
-                          ToolTip.Tip="Also list messages of all topics below this one" />
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Right" IsChecked="{Binding IncludeDescendants}" Content="Include subtopics"
+                            ToolTip.Tip="Also list messages of all topics below this one" />
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsFollowing}"
+                                ToolTip.Tip="Showing the newest message as it arrives. Select a message to pause.">
+                      <Ellipse Classes="dot" Fill="{DynamicResource OkBrush}" VerticalAlignment="Center" />
+                      <TextBlock Classes="muted" FontSize="12" Text="Live" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsPaused}">
+                      <Ellipse Classes="dot" Fill="{DynamicResource WarnBrush}" VerticalAlignment="Center" />
+                      <TextBlock Classes="muted" FontSize="12" Text="Paused" VerticalAlignment="Center" />
+                      <TextBlock Classes="faint" FontSize="12" Text="{Binding PendingText}" VerticalAlignment="Center" />
+                      <Button Classes="accent" Padding="10,3" FontSize="12" Content="Show newest"
+                              Command="{Binding FollowNewestCommand}" ToolTip.Tip="Resume showing the newest message (Esc)" />
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
                 <Grid ColumnDefinitions="96,56,*">
                   <TextBlock Grid.Column="0" Classes="caption" Text="TIME" />
                   <TextBlock Grid.Column="1" Classes="caption" Text="QOS" />
                   <TextBlock Grid.Column="2" Classes="caption" Text="PAYLOAD" />
                 </Grid>
               </StackPanel>
-              <ListBox Grid.Row="3" Classes="rows" Margin="0,0,0,8" ItemsSource="{Binding Messages}" SelectedItem="{Binding SelectedMessage}">
+              <ListBox Name="MessageList" Grid.Row="3" Classes="rows" Margin="0,0,0,8" ItemsSource="{Binding Messages}" SelectedItem="{Binding SelectedMessage}">
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="vm:MessageItem">
                     <Grid ColumnDefinitions="96,56,*">
